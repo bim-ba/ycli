@@ -6,6 +6,7 @@ Examples:
 """
 
 from collections.abc import Sequence
+from typing import Annotated
 
 from ycli.yandex.core.endpoint import RPC, Effect, Endpoint
 from ycli.yandex.datalens.datasets.models import (
@@ -27,6 +28,7 @@ from ycli.yandex.datalens.schemas.dataset import (
     UpdateDatasetRequest,
     ValidateDatasetRequest,
 )
+from ycli.yandex.sync.marks import Identity
 
 
 def get(dataset_id: str, *, workbook_id: str | None, rev_id: str | None) -> Endpoint[Dataset]:
@@ -69,7 +71,7 @@ def update(dataset_id: str, *, data: DatasetUpdate, workbook_id: str | None) -> 
     return RPC("updateDataset", Dataset, json=body, effect=Effect.IDEMPOTENT_WRITE)
 
 
-def delete(dataset_id: str) -> Endpoint[None]:
+def delete(dataset_id: Annotated[str, Identity()]) -> Endpoint[None]:
     # The document describes no reply; as with a connection, none is read.
     body = DeleteDatasetRequest(datasetId=dataset_id)
     return RPC("deleteDataset", json=body, effect=Effect.DESTRUCTIVE)
