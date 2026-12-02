@@ -303,7 +303,7 @@ Measured, not assumed (recorded in #300 and #484):
 | Wiki page | `200`, the text is overwritten; a `revision_id` in the body is ignored | the same |
 | Wiki grid (`revision` in the body) | `409 CELL_UPDATE_CONFLICT` for a cell changed after that revision; `200` for a title, columns, rows | n/a |
 | Forms survey | `200`: the API has no version | the same |
-| DataLens dataset | `400 ERR.DS_API.DATASET_REVISION_MISMATCH` | n/a |
+| DataLens dataset (`dataset.revision_id` in the body, 2026-12-02) | `400 ERR.DS_API.DATASET_REVISION_MISMATCH` | the same `400` once the dataset has a revision; a dataset just created has `revision_id: null`, and its first write with none is `200` |
 | DataLens chart, dashboard, report | `200`, overwritten, also with the `revId` of another entry | `200` |
 | DataLens Editor chart, `publish` (2026-11-26) | `200`, and the revision named is published: the content sent is dropped, and a stale `revId` brings the old content back. So no `revId` is sent | `200`, a new revision with what was sent, saved and published; the same content sent again is a new revision too |
 
@@ -463,6 +463,27 @@ The content of a file is the generated entry of the update with its `entryId` an
 out (`LinkLeftOut`), so a field DataLens adds reaches the file and a `null` the API requires is
 kept.
 
+### A dataset of a workbook
+
+```text
+datalens/workbooks/vauoe2grskawe/datasets/sales.yaml
+```
+
+A dataset lies in its workbook as an Editor chart does, under its name, and is read and
+published the same way, a draft saved in DataLens included. What differs is its version: the
+server checks it (`SentVersion()`, measured above).
+
+| In the file | From the API | Sent by `push` |
+|---|---|---|
+| `entryId` | `id` of `getDataset` | `datasetId` of an update or a delete |
+| `revision_id` | `dataset.revision_id` | as `data.dataset.revision_id`, with `mode: publish`: a stale one is refused. A dataset just created has none, and its first write carries none |
+| `dataset` | `dataset` without `revision_id` | yes, with the revision put back |
+
+`options` is not in the file: it is what the editor may do with the dataset, which the server
+works out. DataLens answers the keys of a field of `result_schema` in another order on each read
+(measured 2026-12-02), so the kind puts every key of `dataset` in order when it reads it, and a
+`pull` of the same dataset writes the same file.
+
 ## Built and not built
 
 | Part | State |
@@ -471,6 +492,7 @@ kept.
 | The declaration of a kind, the marks, the registry, `ycli sync kinds`, one check over every declared kind (`ycli.yandex.sync.kind`, `marks`; `ycli.yandex.registry.kinds`) | built |
 | `wiki/page` and `tracker/trigger` declared | built |
 | `datalens/editor-chart` and `datalens/dashboard` declared | built; live on 2026-11-26: pull of a workbook (25 Editor charts, 1 dashboard), and create, diff, publish of an edit, `--prune` of an Editor chart; a dashboard was pulled, not pushed |
+| `datalens/dataset` declared | built; live on 2026-12-02: create, pull, two edits published with their revision, an edit on the server stopping the push (`changed-on-server`), `--prune` |
 | `status`, `validate`, where a file lies (`ycli.yandex.sync.files`, `paths`) | built |
 | `pull` (`ycli.yandex.sync.pull`) | built |
 | `diff`, the plan it shares with `push`, the exit codes (`ycli.yandex.sync.plan`) | built |
@@ -499,7 +521,8 @@ check, and for 36 it is not known (surveyed in #485); the fingerprint covers all
 | Tracker | workflow, issue type, status, resolution, priority, global field | YAML | organization-wide, not under a queue |
 | Forms | survey with its questions, hook, subscription, conditions | YAML | no version |
 | DataLens | Editor chart, dashboard | YAML | built, below; a file per entry; the round trip of a dashboard is byte for byte, the server checks no version |
-| DataLens | chart of the wizard, of QL; dataset | YAML | not built yet: a file per entry, the same shape |
+| DataLens | dataset | YAML | built, above; a file per entry; the server checks `dataset.revision_id` |
+| DataLens | chart of the wizard, of QL | YAML | not built yet: a file per entry, the same shape |
 | DataLens | report | not decided | measured: a save through the API loses the layout of the slides |
 | DataLens | HTML page | not decided | measured: a read does not return its HTML |
 | DataLens | connection | not decided | its content holds a secret, which a file may not hold |

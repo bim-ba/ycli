@@ -156,6 +156,8 @@ def update(
     """Save a dataset as given: read it, change what it holds, send it back whole.
 
     The reply holds the content and the revisions; its `id` is `null` (measured).
+    Send back the `dataset.revision_id` that `get` answered (`-F 'data[dataset][revision_id]=…'`):
+    without it, or with an older one, DataLens refuses the save (measured).
     """
     flags = {"datasetId": dataset_id, "data": data, "workbookId": workbook_id}
     body, given = _request(UpdateDatasetRequest, DatasetUpdate, flags, caller)
