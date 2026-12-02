@@ -9,6 +9,20 @@ released sections by hand.
 
 <!-- version list -->
 
+## v0.146.0 (2026-12-02)
+
+### Build System
+
+- Re-lock uv.lock for 0.145.0
+  ([`eb9eced`](https://github.com/bim-ba/ycli/commit/eb9eceddc864ad6c68f8c58c5e4bf7d591157472))
+
+### Features
+
+- **datalens**: Datasets of a workbook as files of `ycli sync`
+  ([#625](https://github.com/bim-ba/ycli/pull/625),
+  [`ad3a360`](https://github.com/bim-ba/ycli/commit/ad3a36058b13b6228b1774d63349b33937f3be2b))
+
+
 ## v0.145.0 (2026-11-27)
 
 ### Bug Fixes
