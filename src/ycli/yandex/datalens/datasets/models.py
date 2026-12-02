@@ -14,7 +14,7 @@ from ycli.yandex.datalens.workbook_entries import EntryInWorkbook
 from ycli.yandex.models import RequestBody
 
 
-class DatasetDefinition(DatasetContent):
+class DatasetContentWithoutRevision(DatasetContent):
     """What a dataset holds as its file keeps it: its revision is the file's link, not content.
 
     It stays open as the generated content is: DataLens answers keys its document does not
@@ -33,7 +33,7 @@ class DatasetFileContent(RequestBody):
     is what the editor may do with the dataset, which the server works out.
     """
 
-    dataset: DatasetDefinition = Field(
+    dataset: DatasetContentWithoutRevision = Field(
         description="Its sources, their joins and its fields with their guids."
     )
 
@@ -59,8 +59,8 @@ __all__ = [
     "DataSort",
     "Dataset",
     "DatasetContent",
+    "DatasetContentWithoutRevision",
     "DatasetData",
-    "DatasetDefinition",
     "DatasetEntry",
     "DatasetFileContent",
     "DatasetOptions",

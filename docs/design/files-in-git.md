@@ -428,7 +428,7 @@ tracker/queues/DE/macros/close-as-duplicate.yaml
 does not know the action types and does not check them. The API has no operation that deletes a
 trigger: for a trigger file deleted with `--prune` the engine says so.
 
-## The DataLens kinds: an Editor chart and a dashboard of a workbook
+## The DataLens kinds: an Editor chart, a dashboard and a dataset of a workbook
 
 A workbook is the container, and an entry lies under the name it has there, which DataLens keeps
 unique in a workbook for each kind of entry:

@@ -64,7 +64,7 @@ def in_key_order(value: Any) -> Any:
     return value
 
 
-def as_entry(request: Endpoint[Any]) -> Endpoint[DatasetEntry]:
+def as_dataset_entry(request: Endpoint[Any]) -> Endpoint[DatasetEntry]:
     """``request`` with its reply read as the entry: its id and its revision lifted to the link.
 
     Args:
@@ -76,13 +76,25 @@ def as_entry(request: Endpoint[Any]) -> Endpoint[DatasetEntry]:
     Examples:
         >>> import httpx2
         >>> reply = {"id": "ds1", "name": "sales", "dataset": {"revision_id": "v1"}}
-        >>> entry = as_entry(endpoints.delete("ds1")).parse(httpx2.Response(200, json=reply))
+        >>> entry = as_dataset_entry(endpoints.delete("ds1")).parse(
+        ...     httpx2.Response(200, json=reply)
+        ... )
         >>> entry.entry_id, entry.revision_id, entry.name, entry.dataset.revision_id
         ('ds1', 'v1', 'sales', None)
+        >>> sent = httpx2.Request("POST", "https://api.datalens.tech/rpc/deleteDataset")
+        >>> as_dataset_entry(endpoints.delete("ds1")).parse(
+        ...     httpx2.Response(200, json=["no dataset"], request=sent)
+        ... )
+        Traceback (most recent call last):
+            ...
+        ycli.yandex.errors.YandexUnexpectedReplyError: the reply to POST rpc/deleteDataset ...
     """
 
     def parse(response: "httpx2.Response") -> DatasetEntry:
         held = json.loads(response.content)
+        if not isinstance(held, dict) or not isinstance(held.get("dataset") or {}, dict):
+            # Read as it came, a reply that holds no dataset fails as an unexpected one.
+            return DatasetEntry.model_validate(held)
         # DataLens answers the keys of a field in another order on each read (measured
         # 2026-12-02): sorted, the same dataset is the same file.
         dataset = in_key_order(held.get("dataset") or {})
@@ -112,7 +124,7 @@ def read(
     workbook_id: Annotated[str, Container(workbooks)], entry_id: Annotated[str, Identity()]
 ) -> Endpoint[DatasetEntry]:
     """The published dataset, read in its workbook."""
-    return as_entry(endpoints.get(entry_id, workbook_id=workbook_id, rev_id=None))
+    return as_dataset_entry(endpoints.get(entry_id, workbook_id=workbook_id, rev_id=None))
 
 
 def create(
@@ -132,7 +144,7 @@ def create(
         saved_id=None,
         workbook_id=workbook_id,
     )
-    return as_entry(request)
+    return as_dataset_entry(request)
 
 
 def update(

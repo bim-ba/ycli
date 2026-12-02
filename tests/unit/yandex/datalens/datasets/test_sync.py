@@ -178,6 +178,22 @@ def test_a_new_file_creates_the_dataset_and_its_first_publish_carries_no_revisio
     assert yaml.safe_load(new.read_text("utf-8"))["revision_id"] == "v1"
 
 
+def test_an_edit_over_a_new_revision_of_the_same_content_carries_that_revision(
+    api, tmp_path, monkeypatch
+):
+    """Where DataLens still holds what the file was read from, the write goes from its revision."""
+    edited = _at("v3", description="Sales, edited")
+    file = _pulled(api, tmp_path, monkeypatch, _at("v2"), edited)
+    api.add("POST", f"{RPC}/updateDataset", json={**edited, "id": None})
+    _edit(file)
+    code, listed, summary = _run(tmp_path, monkeypatch, "sync", "push")
+    assert code == 0, summary
+    assert [row["result"] for row in listed] == ["updated"]
+    (sent,) = _bodies(api, "updateDataset")
+    assert sent["data"]["dataset"]["revision_id"] == "v2"
+    assert yaml.safe_load(file.read_text("utf-8"))["revision_id"] == "v3"
+
+
 def test_an_edit_in_datalens_stops_the_file(api, tmp_path, monkeypatch):
     theirs = _at("v2", description="Sales, theirs")
     file = _pulled(api, tmp_path, monkeypatch, theirs)
