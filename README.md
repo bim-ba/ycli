@@ -5,7 +5,7 @@
 
 **Yandex 360 for people and for agents.**
 
-Tracker, Wiki and Forms from a command line, an MCP server and Python: one tool, and one name for each operation everywhere.
+Tracker, Wiki, Forms and DataLens from a command line, an MCP server and Python: one tool, and one name for each operation everywhere.
 
 **English** · [Русский](README.ru.md)
 
