@@ -1,11 +1,13 @@
 """format_cli_error — the human message (plus next-step hints) for a fatal CLI error."""
 
+import json
+
 import pytest
 from pydantic import BaseModel, ValidationError
 
 from tests.hosts import FORMS_BASE, TRACKER_BASE
 from ycli.cli.app import main
-from ycli.cli.errors import exit_code_for, format_cli_error
+from ycli.cli.errors import describe_cli_error, exit_code_for, format_cli_error
 from ycli.cli.exit_codes import ExitCode
 from ycli.settings import Credentials
 from ycli.yandex.errors import (
@@ -16,6 +18,7 @@ from ycli.yandex.errors import (
     YandexNotFoundError,
     YandexRateLimitError,
     YandexServerError,
+    YandexStaleContinuationError,
     YandexTimeoutError,
     YandexUnexpectedReplyError,
 )
@@ -168,7 +171,7 @@ def test_main_exits_with_the_code_of_the_failure(monkeypatch, capsys, error, cod
     with pytest.raises(SystemExit) as exited:
         main()
     assert exited.value.code == code
-    assert "Error:" in capsys.readouterr().err
+    assert json.loads(capsys.readouterr().err)["message"] == str(error)
 
 
 def test_the_root_help_lists_the_exit_codes():
@@ -218,7 +221,7 @@ def test_a_request_the_arguments_do_not_fill_names_the_missing_fields(
     with pytest.raises(SystemExit) as exited:
         main()
     assert exited.value.code == ExitCode.USAGE
-    printed = capsys.readouterr().err
+    printed = json.loads(capsys.readouterr().err)["message"]
     assert printed.startswith("The request cannot be built:")
     assert all(line in printed for line in lines)
     assert "pydantic" not in printed
@@ -237,3 +240,123 @@ def test_a_reply_that_does_not_fit_its_model_is_a_failure_not_a_usage_error(
     printed = capsys.readouterr().err
     assert "the reply to GET queues/ does not fit what ycli expects" in printed
     assert len(api.calls) == 1
+
+
+@pytest.mark.parametrize(
+    ("code", "kind"),
+    [
+        (ExitCode.OK, "ok"),
+        (ExitCode.FAILURE, "failure"),
+        (ExitCode.USAGE, "usage"),
+        (ExitCode.NOT_FOUND, "not_found"),
+        (ExitCode.AUTH, "auth"),
+        (ExitCode.RATE_LIMITED, "rate_limited"),
+        (ExitCode.TRANSIENT, "transient"),
+        (ExitCode.CHANGES, "changes"),
+        (ExitCode.DIVERGED, "diverged"),
+        (ExitCode.STALE, "stale"),
+    ],
+)
+def test_every_exit_code_has_its_kind(code, kind):
+    assert code.kind == kind
+
+
+@pytest.mark.parametrize(
+    ("error", "kind", "hint"),
+    [
+        (YandexClientError("400 Bad Request", status=400), "failure", None),
+        (YandexInvalidRequestError("pass exactly one of a or b"), "usage", None),
+        (YandexNotFoundError("404 Not Found", status=404), "not_found", "check the id or key"),
+        (YandexAuthError("401 Unauthorized", status=401), "auth", "ycli auth login"),
+        (YandexRateLimitError("429", status=429, retry_after=30), "rate_limited", "wait 30 s"),
+        (YandexServerError("503 Unavailable", status=503), "transient", None),
+        (YandexStaleContinuationError("the token expired"), "stale", None),
+    ],
+)
+def test_a_failure_prints_the_kind_of_its_exit_code(monkeypatch, capsys, error, kind, hint):
+    """The default ``auto`` on a pipe is JSON: one object on stderr, nothing on stdout."""
+
+    def failing_app() -> None:
+        raise error
+
+    monkeypatch.setattr("ycli.cli.app.app", failing_app)
+    with pytest.raises(SystemExit) as exited:
+        main()
+    assert exited.value.code == exit_code_for(error)
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    envelope = json.loads(captured.err)
+    assert envelope["kind"] == kind == exit_code_for(error).kind
+    assert envelope["message"] == str(error)
+    if hint is None:
+        assert envelope["hint"] is None
+    else:
+        assert hint in envelope["hint"]
+
+
+def _not_found(api, monkeypatch, capsys, argv: list[str]) -> tuple[str, str]:
+    """Run ``ycli queues list`` against a 404 with ``argv`` around it; stdout and stderr."""
+    api.add("GET", f"{TRACKER_BASE}/queues/", json={"errorMessages": ["gone"]}, status=404)
+    monkeypatch.setattr("sys.argv", ["ycli", *argv])
+    with pytest.raises(SystemExit) as exited:
+        main()
+    assert exited.value.code == ExitCode.NOT_FOUND
+    captured = capsys.readouterr()
+    return captured.out, captured.err
+
+
+@pytest.mark.parametrize("output_format", ["json", "ndjson"])
+@pytest.mark.parametrize("before_the_command", [True, False], ids=["root -o", "leaf -o"])
+def test_a_json_format_prints_the_failure_as_one_json_object_on_stderr(
+    api, monkeypatch, capsys, output_format, before_the_command
+):
+    command, option = ["tracker", "queues", "list"], ["-o", output_format]
+    argv = [*option, *command] if before_the_command else [*command, *option]
+    out, err = _not_found(api, monkeypatch, capsys, argv)
+    assert out == ""
+    assert err.count("\n") == 1
+    envelope = json.loads(err)
+    assert list(envelope) == ["kind", "message", "hint"]
+    assert envelope["kind"] == "not_found"
+    assert "404" in envelope["message"]
+    assert "check the id or key" in envelope["hint"]
+
+
+def test_auto_is_json_on_a_pipe_and_text_on_a_terminal(api, monkeypatch, capsys):
+    _, piped = _not_found(api, monkeypatch, capsys, ["tracker", "queues", "list"])
+    envelope = json.loads(piped)
+    monkeypatch.setattr("rich.console.Console.is_terminal", property(lambda _console: True))
+    _, attended = _not_found(api, monkeypatch, capsys, ["tracker", "queues", "list"])
+    assert attended == f"Error: {envelope['message']}\nHint: {envelope['hint']}\n"
+
+
+@pytest.mark.parametrize("output_format", ["yaml", "pretty", "csv", "markdown", "name"])
+def test_a_text_format_keeps_the_error_and_hint_lines(api, monkeypatch, capsys, output_format):
+    _, as_json = _not_found(api, monkeypatch, capsys, ["-o", "json", "tracker", "queues", "list"])
+    envelope = json.loads(as_json)
+    out, err = _not_found(
+        api, monkeypatch, capsys, ["-o", output_format, "tracker", "queues", "list"]
+    )
+    assert out == ""
+    assert err == f"Error: {envelope['message']}\nHint: {envelope['hint']}\n"
+
+
+def test_an_invalid_configuration_under_json_is_a_usage_envelope(monkeypatch, capsys):
+    monkeypatch.setenv("YCLI__HTTP__RETRIES", "-1")
+    monkeypatch.setattr("sys.argv", ["ycli", "-o", "json", "tracker", "queues", "list"])
+    with pytest.raises(SystemExit) as exited:
+        main()
+    assert exited.value.code == ExitCode.USAGE
+    envelope = json.loads(capsys.readouterr().err)
+    assert envelope["kind"] == "usage"
+    assert envelope["message"].startswith("Invalid configuration:\n  YCLI__HTTP__RETRIES:")
+    assert envelope["hint"] is None
+
+
+def test_a_missing_credential_splits_into_a_message_and_a_hint(monkeypatch, tmp_path):
+    error = describe_cli_error(_missing_credentials_error(monkeypatch, tmp_path))
+    assert error.kind == "auth"
+    assert error.message.startswith("Not signed in — ")
+    assert error.hint is not None
+    assert error.hint.startswith("Run `ycli auth login`")
+    assert error.text == f"{error.message}\n\n{error.hint}"

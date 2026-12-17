@@ -6,11 +6,13 @@ prints the result and exits. Fatal cases get a concrete next step: an expired/re
 credential (:class:`YandexAuthError`), a *missing* credential — the first-run case, where
 pydantic raises a ``ValidationError`` for the unset env vars and we route the user to
 ``ycli auth login`` instead of dumping a validation dump — a 404 and a 429. :func:`exit_code_for`
-is the one mapping from an error to the process exit status (see :class:`ExitCode`).
+is the one mapping from an error to the process exit status (see :class:`ExitCode`), and the
+``kind`` a JSON format prints is that status's name.
 """
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from typing import TypeGuard
 
 from pydantic import ValidationError
@@ -39,30 +41,64 @@ from ycli.yandex.models import field_error
 _SETTINGS_TITLES = frozenset({AppConfig.__name__, Credentials.__name__})
 
 
-def format_cli_error(exc: Exception) -> str:
-    """A single human-readable message for a fatal CLI error, with a next step where it helps."""
+@dataclass(frozen=True, slots=True)
+class CLIError:
+    """A fatal CLI error as a format prints it: its text, or the parts of the JSON envelope."""
+
+    kind: str
+    message: str
+    hint: str | None
+    text: str
+
+
+def describe_cli_error(exc: Exception) -> CLIError:
+    """What a fatal CLI error says, with a next step where it helps.
+
+    Args:
+        exc: The fatal error.
+
+    Returns:
+        The error's kind (the name of its exit code), message, hint and text.
+
+    Examples:
+        >>> error = describe_cli_error(YandexNotFoundError("404 Not Found", status=404))
+        >>> error.kind, error.message, error.text.splitlines()[0]
+        ('not_found', '404 Not Found', 'Error: 404 Not Found')
+    """
+    kind = exit_code_for(exc).kind
     missing = missing_credentials(exc)
     if missing:
-        return (
-            f"Not signed in — {', '.join(missing)} "
-            f"{'are' if len(missing) > 1 else 'is'} not set.\n\n"
+        message = (
+            f"Not signed in — {', '.join(missing)} {'are' if len(missing) > 1 else 'is'} not set."
+        )
+        hint = (
             "Run `ycli auth login` to authenticate interactively, or export those environment "
             "variables yourself. Check status any time with `ycli auth status`."
         )
+        return CLIError(kind, message, hint, f"{message}\n\n{hint}")
     if _is_invalid_configuration(exc):
-        return "Invalid configuration:\n" + "\n".join(
+        message = "Invalid configuration:\n" + "\n".join(
             # A setting is named by its variable; the credentials' own error names them itself.
             f"  YCLI__{'__'.join(str(part) for part in error['loc']).upper()}: {error['msg']}"
             if exc.title == AppConfig.__name__
             else f"  {error['msg']}"
             for error in exc.errors()
         )
+        return CLIError(kind, message, None, message)
     if isinstance(exc, ProfileError):
-        return f"Invalid configuration:\n  {exc}"
+        message = f"Invalid configuration:\n  {exc}"
+        return CLIError(kind, message, None, message)
     if isinstance(exc, ValidationError):
-        return "The request cannot be built:\n" + "\n".join(map(field_error, exc.errors()))
+        message = "The request cannot be built:\n" + "\n".join(map(field_error, exc.errors()))
+        return CLIError(kind, message, None, message)
     hint = next_step(exc)
-    return f"Error: {exc}" + (f"\nHint: {hint}" if hint else "")
+    text = f"Error: {exc}" + (f"\nHint: {hint}" if hint else "")
+    return CLIError(kind, str(exc), hint, text)
+
+
+def format_cli_error(exc: Exception) -> str:
+    """A single human-readable message for a fatal CLI error, with a next step where it helps."""
+    return describe_cli_error(exc).text
 
 
 def exit_code_for(exc: Exception) -> ExitCode:

@@ -21,6 +21,11 @@ class ExitCode(enum.IntEnum):
     DIVERGED = 8  # a file and its object went apart: it changed on the server, or is gone
     STALE = 9  # a listing cannot go on from its token any more: start it again
 
+    @property
+    def kind(self) -> str:
+        """The ``kind`` a JSON format names a failure by: the code's name, ``not_found``."""
+        return self.name.lower()
+
 
 def exit_codes_summary() -> str:
     """The table on one line, for ``--help``.

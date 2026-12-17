@@ -103,6 +103,12 @@ case $? in
 esac
 ```
 
+Piped, the failure itself is JSON on stderr too: its `kind` names the exit code and `hint` says what to do next ([error output](../reference/configuration.md#error-output)).
+
+```bash
+ycli tracker issues get TRACKER-1 2> error.json > issue.json || jq -r '.kind, .hint' error.json
+```
+
 ## Complete commands with Tab
 
 ycli has several hundred commands; let the shell complete them. Install ycli as a tool first (`uv tool install yandex-cli`), so the command stays on your `PATH`, then:

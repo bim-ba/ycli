@@ -51,15 +51,30 @@ The settings of the HTTP transport (`YCLI__MCP__*`) are in
 A failed command exits with a code that says what kind of failure it was, so a script can branch
 without parsing the message.
 
-| Code | Meaning | When |
+| Code | `kind` | When |
 |---|---|---|
-| 0 | ok | the command succeeded |
-| 1 | failure | any other failure: a 4xx the API rejected, an unmapped error, a declined confirmation |
-| 2 | usage | a bad command line or an invalid `YCLI__…` setting |
-| 3 | not found | the API answered 404, or the token cannot see the object |
-| 4 | auth | 401 or 403, or no credentials |
-| 5 | rate limited | the API answered 429 and the retries ran out (the hint shows `Retry-After`) |
-| 6 | transient | a 5xx, a timeout or a lost connection: worth retrying later |
-| 7 | changes | nothing failed: with `--exit-code`, `ycli sync` found something to push |
-| 8 | diverged | a file and its object went apart: the object changed on the server since the file was read, or is gone |
-| 9 | stale | a listing cannot go on from its token any more: start it again without the token |
+| 0 | `ok` | the command succeeded |
+| 1 | `failure` | any other failure: a 4xx the API rejected, an unmapped error, a declined confirmation |
+| 2 | `usage` | a bad command line or an invalid `YCLI__…` setting |
+| 3 | `not_found` | the API answered 404, or the token cannot see the object |
+| 4 | `auth` | 401 or 403, or no credentials |
+| 5 | `rate_limited` | the API answered 429 and the retries ran out (the hint shows `Retry-After`) |
+| 6 | `transient` | a 5xx, a timeout or a lost connection: worth retrying later |
+| 7 | `changes` | nothing failed: with `--exit-code`, `ycli sync` found something to push |
+| 8 | `diverged` | a file and its object went apart: the object changed on the server since the file was read, or is gone |
+| 9 | `stale` | a listing cannot go on from its token any more: start it again without the token |
+
+### Error output
+
+A failure prints nothing on stdout. On stderr, `-o json` and `-o ndjson`, and the default `auto`
+when stdout is not a terminal, print one JSON object on one line:
+
+```json
+{"kind":"not_found","message":"404 Not Found for GET https://api.tracker.yandex.net/v3/issues/TRACKER-1: Issue does not exist.","hint":"check the id or key, and that the token's organization and user can see it (Yandex answers 404 for an object the caller may not read)."}
+```
+
+`kind` is the name of the exit code from the table above, `message` says what failed, and
+`hint` is the next step, or `null` when there is none. Every other format prints the same as text,
+an `Error:` line and a `Hint:` line. A bad command line that the argument parser itself rejects
+(an unknown option, a missing argument) is still printed as text, with exit code 2, and so is an
+invalid `YCLI__…` setting when `-o` comes after the command.

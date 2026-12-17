@@ -5,12 +5,12 @@ Run a subcommand directly: ``uv run ycli wiki pages get <slug>`` (or ``python -m
 
 import logging
 from pathlib import Path
-from typing import Annotated
+from typing import TYPE_CHECKING, Annotated, Any
 
 import typer
 
 from ycli.cli.exit_codes import exit_codes_summary
-from ycli.cli.formats import OutputFormat
+from ycli.cli.formats import OutputFormat, failed_format
 from ycli.cli.lazy import RootGroup, SubApp
 from ycli.cli.typedefs import (
     BodyFileOption,
@@ -21,6 +21,10 @@ from ycli.cli.typedefs import (
     YesOption,
 )
 from ycli.yandex.registry import SERVICES, about, start_command
+
+if TYPE_CHECKING:
+    # Typer vendors Click and exposes no public alias for these types.
+    from typer import _click
 
 
 class _Ycli(RootGroup):
@@ -44,6 +48,15 @@ class _Ycli(RootGroup):
             command=True,
         ),
     )
+
+    def invoke(self, ctx: "_click.Context") -> Any:
+        """Run the command; a failure keeps the ``--format`` it was given, for :func:`main`."""
+        try:
+            return super().invoke(ctx)
+        except Exception:
+            # Click keeps the raw text; a leaf's own `-o` has landed in the root's params by now.
+            failed_format.set(OutputFormat(ctx.params["output_format"]))
+            raise
 
 
 def _render(
@@ -146,14 +159,18 @@ def _main(
 
 def main() -> None:
     """Console-script entry point (``ycli`` / ``yandex-cli``): a failure exits by its kind."""
+    from contextvars import copy_context
+
     from pydantic import ValidationError
 
-    from ycli.cli.errors import exit_code_for, format_cli_error
+    from ycli.cli.errors import describe_cli_error, exit_code_for
+    from ycli.cli.output import render_error
     from ycli.settings import ProfileError
     from ycli.yandex.errors import YandexError
 
+    invocation = copy_context()
     try:
-        app()
+        invocation.run(app)
     except (YandexError, ValidationError, ProfileError) as exc:
-        typer.secho(format_cli_error(exc), fg=typer.colors.RED, err=True)
+        render_error(describe_cli_error(exc), invocation.get(failed_format, OutputFormat.auto))
         raise SystemExit(exit_code_for(exc)) from exc

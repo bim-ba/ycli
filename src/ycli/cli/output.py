@@ -44,6 +44,8 @@ from ycli.yandex.sync.marks import Identity
 if TYPE_CHECKING:
     from collections.abc import Iterator, Sequence
 
+    from ycli.cli.errors import CLIError
+
 
 class SerializationStrategy(ABC):
     """Prints a command result to a console; one subclass per ``--format`` choice."""
@@ -529,3 +531,22 @@ def render(result: object, output_format: OutputFormat, declared: object = None)
             raise typer.Exit(code)
         case _:
             raise TypeError(f"a command returned {type(result).__name__}, which has no rendering")
+
+
+def render_error(error: CLIError, output_format: OutputFormat) -> None:
+    """Print a fatal error to stderr: one JSON object under a JSON format, its text otherwise.
+
+    The object is ``{"kind", "message", "hint"}``; ``auto`` is a JSON format where it prints
+    JSON, on a pipe. stdout stays empty, so a script reads a failure as it reads a result.
+
+    Args:
+        error: What the error says.
+        output_format: The ``--format`` choice of the failed command.
+    """
+    if output_format is OutputFormat.auto:
+        output_format = OutputFormat.pretty if Console().is_terminal else OutputFormat.json
+    if output_format in {OutputFormat.json, OutputFormat.ndjson}:
+        envelope = {"kind": error.kind, "message": error.message, "hint": error.hint}
+        typer.echo(_compact(envelope), err=True)
+    else:
+        typer.secho(error.text, fg=typer.colors.RED, err=True)

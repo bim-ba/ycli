@@ -103,6 +103,12 @@ case $? in
 esac
 ```
 
+Когда вывод идёт в конвейер, сама ошибка тоже приходит в stderr как JSON: её `kind` называет код возврата, а `hint` говорит, что делать дальше ([вывод ошибки](../reference/configuration.md#error-output)).
+
+```bash
+ycli tracker issues get TRACKER-1 2> error.json > issue.json || jq -r '.kind, .hint' error.json
+```
+
 ## Автодополнение команд по Tab
 
 В ycli несколько сотен команд; пусть их дополняет оболочка. Сначала установите ycli как инструмент (`uv tool install yandex-cli`), чтобы команда оставалась в `PATH`, затем выполните:
