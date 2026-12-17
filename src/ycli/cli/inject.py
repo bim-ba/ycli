@@ -31,7 +31,7 @@ from typing import TYPE_CHECKING, Any, get_type_hints
 import typer
 
 from ycli.cli.context import AppContext
-from ycli.cli.formats import OutputFormat, given_format
+from ycli.cli.formats import OutputFormat
 from ycli.cli.global_options import (
     NO_BODY,
     apply_leaf_values,
@@ -172,8 +172,6 @@ def _rewritten(command: Callable[..., Any]) -> Callable[..., Any]:
             # the name two meanings
             raise typer.BadParameter(OWN_FIELD, param_hint="-F")
         apply_leaf_values(kwargs, root.params)
-        # Parsed now: from here a command's own --format (forms answers export) is not the raw -o.
-        given_format.set(OutputFormat(root.params.get("output_format") or OutputFormat.auto))
         # The choice is still the text given here: typer makes it an OutputFormat later.
         if root.params.get("output_format") == OutputFormat.name and not has_names(
             hints.get("return")

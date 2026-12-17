@@ -26,7 +26,7 @@ from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from pathlib import Path
 from types import NoneType, UnionType
-from typing import TYPE_CHECKING, Annotated, Any, Union, get_args, get_origin
+from typing import TYPE_CHECKING, Annotated, Any, NoReturn, Union, get_args, get_origin
 
 import typer
 import yaml
@@ -548,6 +548,20 @@ def render_error(error: CLIError, output_format: OutputFormat) -> None:
         typer.echo(_compact(envelope), err=True)
     else:
         typer.secho(error.text, fg=typer.colors.RED, err=True)
+
+
+def exit_with_error(error: CLIError, output_format: str | None) -> NoReturn:
+    """Print ``error`` as :func:`render_error` does, then end the command with its exit code.
+
+    Args:
+        error: What the error says.
+        output_format: The parsed ``--format`` of the command; unset is ``auto``.
+
+    Raises:
+        typer.Exit: Always, with the error's exit code.
+    """
+    render_error(error, OutputFormat(output_format or OutputFormat.auto))
+    raise typer.Exit(error.code)
 
 
 def prints_json(output_format: OutputFormat) -> bool:

@@ -1,8 +1,11 @@
 """format_cli_error — the human message (plus next-step hints) for a fatal CLI error."""
 
 import json
+import subprocess
+import sys
 
 import pytest
+import typer
 from pydantic import BaseModel, ValidationError
 from rich.text import Text
 from typer._click.exceptions import ClickException, UsageError
@@ -163,15 +166,24 @@ def test_a_request_model_that_does_not_validate_is_a_usage_error():
     assert exit_code_for(exc_info.value) == ExitCode.USAGE
 
 
+def _fail_with(monkeypatch, error: Exception) -> None:
+    """Make ``main()`` run a one-command app that raises ``error``, on an empty command line."""
+    failing = typer.Typer()
+
+    @failing.command()
+    def run() -> None:
+        raise error
+
+    monkeypatch.setattr("ycli.cli.app.app", failing)
+    monkeypatch.setattr("sys.argv", ["ycli"])
+
+
 @pytest.mark.parametrize(
     ("error", "code"),
     [(YandexNotFoundError("gone", status=404), 3), (YandexServerError("down", status=502), 6)],
 )
 def test_main_exits_with_the_code_of_the_failure(monkeypatch, capsys, error, code):
-    def failing_app() -> None:
-        raise error
-
-    monkeypatch.setattr("ycli.cli.app.app", failing_app)
+    _fail_with(monkeypatch, error)
     with pytest.raises(SystemExit) as exited:
         main()
     assert exited.value.code == code
@@ -279,11 +291,7 @@ def test_every_exit_code_has_its_kind(code, kind):
 )
 def test_a_failure_prints_the_kind_of_its_exit_code(monkeypatch, capsys, error, kind, hint):
     """The default ``auto`` on a pipe is JSON: one object on stderr, nothing on stdout."""
-
-    def failing_app() -> None:
-        raise error
-
-    monkeypatch.setattr("ycli.cli.app.app", failing_app)
+    _fail_with(monkeypatch, error)
     with pytest.raises(SystemExit) as exited:
         main()
     assert exited.value.code == exit_code_for(error)
@@ -510,3 +518,207 @@ def test_a_commands_own_format_option_is_not_the_output_format(api, monkeypatch,
 def test_a_click_error_without_a_context_has_no_hint():
     error = describe_cli_error(ClickException("cannot open the file"))
     assert (error.kind, error.message, error.hint) == ("failure", "cannot open the file", None)
+
+
+def _terminal(monkeypatch) -> None:
+    """Make stdout a terminal, where ``auto`` prints text."""
+    monkeypatch.setattr("rich.console.Console.is_terminal", property(lambda _console: True))
+
+
+def test_a_format_given_to_one_run_does_not_reach_the_next(monkeypatch, capsys):
+    """No run leaves its format behind: a ``-o yaml`` run, then a failure on a pipe is JSON."""
+    from typer.testing import CliRunner
+
+    from ycli.cli.app import app
+
+    CliRunner().invoke(app, ["-o", "yaml", "tracker", "queues", "list", "--bogus"])
+    _fail_with(monkeypatch, YandexNotFoundError("gone", status=404))
+    with pytest.raises(SystemExit):
+        main()
+    assert json.loads(capsys.readouterr().err)["kind"] == "not_found"
+
+
+SURVEY = "686d0a1b2c3d4e5f00000030"
+REPORT = ["tracker", "entities", "reports-create", "--summary", "S", "--query", "Q"]
+
+
+@pytest.mark.parametrize(
+    ("argv", "as_json"),
+    [
+        (["-o", "json", "forms", "answers", "export", "--format", "csv"], True),
+        (["-o", "yaml", "forms", "answers", "export", "--format", "json"], False),
+        (["forms", "answers", "export", "--format", "csv"], True),  # auto on a pipe
+        (["-o", "json", *REPORT, "--format", "csv", "--bogus"], True),
+        (["-o", "yaml", *REPORT, "--format", "json", "--bogus"], False),
+    ],
+    ids=["json, own csv", "yaml, own json", "auto, own csv", "report json", "report yaml"],
+)
+def test_a_commands_own_format_is_not_taken_for_the_output_format(
+    monkeypatch, capsys, argv, as_json
+):
+    """A command line Click rejects: only the global ``-o`` decides how the error prints."""
+    code, out, err = _run(monkeypatch, capsys, argv)
+    assert (code, out) == (ExitCode.USAGE, "")
+    if as_json:
+        assert json.loads(err)["kind"] == "usage"
+    else:
+        assert err.startswith("Usage: ycli ")
+
+
+@pytest.mark.parametrize(
+    ("argv", "as_json"),
+    [
+        (["-o", "json", "forms", "answers", "export", SURVEY, "--format", "csv"], True),
+        (["-o", "yaml", "forms", "answers", "export", SURVEY, "--format", "json"], False),
+    ],
+    ids=["json, own csv", "yaml, own json"],
+)
+def test_an_invalid_configuration_ignores_a_commands_own_format(monkeypatch, capsys, argv, as_json):
+    monkeypatch.setenv("YCLI__HTTP__RETRIES", "-1")
+    code, _, err = _run(monkeypatch, capsys, argv)
+    assert code == ExitCode.USAGE
+    if as_json:
+        assert json.loads(err)["message"].startswith("Invalid configuration:")
+    else:
+        assert err.startswith("Invalid configuration:\n  YCLI__HTTP__RETRIES:")
+
+
+def test_a_common_field_refused_by_a_command_with_its_own_is_json_under_json(monkeypatch, capsys):
+    """The refusal comes after Click parsed the line; the command's ``--format csv`` stays its."""
+    argv = ["-o", "json", "-F", "a=1", *REPORT, "--type", "issueFilterExport", "-F", "key"]
+    code, out, err = _run(monkeypatch, capsys, [*argv, "--format", "csv"])
+    assert (code, out) == (ExitCode.USAGE, "")
+    envelope = json.loads(err)
+    assert envelope["kind"] == "usage"
+    assert "has a --field of its own" in envelope["message"]
+
+
+@pytest.mark.parametrize(
+    ("argv", "expected"),
+    [
+        (["-vo", "json", "tracker", "queues", "list"], "json"),
+        (["-vojson", "tracker", "queues", "list"], "json"),
+        (["tracker", "queues", "list", "--bogus", "-yo", "json"], "json"),
+        (["-o", "yaml", "tracker", "queues", "list", "-yo", "json"], "json"),
+        (["-vo", "yaml", "tracker", "queues", "list", "--bogus"], "yaml"),
+        (["-o", "yaml", "tracker", "issues", "create", "--summary", "-ojson", "--bogus"], "yaml"),
+        (["-o", "yaml", "tracker", "issues", "create", "--summary", "--format=json"], "yaml"),
+        (["-o", "json", "tracker", "issues", "create", "--summary", "--", "-o", "yaml"], "yaml"),
+        (["-o", "yaml", "tracker", "issues", "create", "--", "-o", "json"], "yaml"),
+        (["-o", "json", "forms", "answers", "export", "S", "--format", "csv"], "json"),
+        (["forms", "answers", "export", "S", "--format", "json"], "auto"),
+        (["-o", "xml", "tracker", "queues", "list", "-o", "ndjson"], "ndjson"),
+        (["tracker", "queues", "list", "-o", "xml"], "auto"),
+        (["--bogus", "tracker", "queues", "list", "-o", "json"], "auto"),
+        (["trakcer", "queues", "list", "-o", "json"], "auto"),
+        (["-o", "json", "--version", "tracker"], "json"),
+        ([], "auto"),
+    ],
+    ids=[
+        "root cluster",
+        "root cluster, value attached",
+        "leaf cluster after an unknown option",
+        "leaf over root",
+        "root cluster, text",
+        "a value that looks like -o",
+        "a value that looks like --format",
+        "a value that is --",
+        "after --",
+        "a command's own --format",
+        "a command's own --format alone",
+        "a bad root format",
+        "a bad leaf format",
+        "an unknown root option",
+        "an unknown command",
+        "version",
+        "nothing",
+    ],
+)
+def test_the_format_is_read_by_clicks_parser(argv, expected):
+    from typer.main import get_command
+
+    from ycli.cli.app import app, format_of
+
+    assert format_of(get_command(app), argv) == expected
+
+
+@pytest.mark.parametrize(
+    "argv",
+    [
+        ["-vo", "json", "tracker", "queues", "list", "--bogus"],
+        ["tracker", "queues", "list", "--bogus", "-yo", "json"],
+    ],
+    ids=["root cluster", "leaf cluster"],
+)
+def test_a_json_format_in_a_flag_cluster_is_json_on_a_terminal(monkeypatch, capsys, argv):
+    _terminal(monkeypatch)
+    code, _, err = _run(monkeypatch, capsys, argv)
+    assert code == ExitCode.USAGE
+    assert json.loads(err)["message"] == "No such option: --bogus"
+
+
+def test_an_unmapped_error_is_a_failure_envelope_under_json(api, monkeypatch, capsys, tmp_path):
+    """``-O`` into a folder that is not there: a traceback in text, the envelope under JSON."""
+    api.add("GET", f"{TRACKER_BASE}/issues/JUNE-2/attachments/4159/a.txt", content=b"bytes")
+    argv = ["tracker", "attachments", "download", "JUNE-2", "4159", "a.txt"]
+    target = ["-O", str(tmp_path / "missing" / "a.txt")]
+    code, out, err = _run(monkeypatch, capsys, ["-o", "json", *argv, *target])
+    assert (code, out) == (ExitCode.FAILURE, "")
+    envelope = json.loads(err)
+    assert envelope["kind"] == "failure"
+    assert "No such file or directory" in envelope["message"]
+    monkeypatch.setattr("sys.argv", ["ycli", "-o", "yaml", *argv, *target])
+    with pytest.raises(FileNotFoundError):
+        main()
+
+
+def test_an_unmapped_error_keeps_its_traceback_on_a_terminal(monkeypatch):
+    _fail_with(monkeypatch, RuntimeError("a bug"))
+    _terminal(monkeypatch)
+    with pytest.raises(RuntimeError, match="a bug"):
+        main()
+
+
+def test_a_run_that_is_not_standalone_raises_as_click_does(capsys):
+    """``standalone_mode=False`` hands every failure to the caller and prints nothing."""
+    from typer._click.exceptions import NoSuchOption
+    from typer.main import get_command
+
+    from ycli.cli.app import app
+
+    argv = ["-o", "json", "tracker", "queues", "list", "--bogus"]
+    with pytest.raises(NoSuchOption):
+        get_command(app).main(argv, prog_name="ycli", standalone_mode=False)
+    assert capsys.readouterr() == ("", "")
+
+
+def test_version_through_the_entry_point_loads_no_output_layer():
+    """A failure imports what prints it; ``--version`` never fails, so it pays for none of it."""
+    script = (
+        "import sys\n"
+        "sys.argv = ['ycli', '--version']\n"
+        "from ycli.cli.app import main\n"
+        "try:\n"
+        "    main()\n"
+        "except SystemExit:\n"
+        "    pass\n"
+        "print(' '.join(m for m in ('ycli.cli.output', 'yaml', 'rich') if m in sys.modules))\n"
+    )
+    result = subprocess.run(
+        [sys.executable, "-c", script], capture_output=True, text=True, check=True
+    )
+    assert result.stdout.split("\n")[-2] == ""
+
+
+def test_a_command_without_a_help_option_gets_no_help_hint():
+    from typer.core import TyperCommand
+
+    command = TyperCommand("bare", add_help_option=False)
+    error = UsageError("missing", ctx=typer.Context(command))
+    assert describe_cli_error(error).hint is None
+
+
+def test_a_click_error_with_a_code_ycli_does_not_name_is_a_failure():
+    error = ClickException("odd")
+    error.exit_code = 42
+    assert exit_code_for(error) == ExitCode.FAILURE

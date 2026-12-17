@@ -18,9 +18,10 @@ from pydantic import SecretStr, ValidationError
 from rich.console import Console
 from rich.panel import Panel
 
+from ycli.cli.errors import stated
 from ycli.cli.exit_codes import ExitCode
 from ycli.cli.global_options import refuse_dry_run, refuse_fields
-from ycli.cli.output import ExitWith
+from ycli.cli.output import ExitWith, exit_with_error
 from ycli.settings import (
     OAUTH_TOKEN_ENV,
     ORGANIZATION_ID_ENV,
@@ -150,16 +151,19 @@ def login(
     profile = context.find_root().obj.profile
     # A bad profile name fails here, before the browser opens.
     target = Path(".env") if profile is None else profile_path(profile)
+    output_format = context.find_root().params.get("output_format")
     oauth_config = OAuthAppConfig()
     if not oauth_config.client_id:
-        typer.secho(
-            "No OAuth app configured. Register one at https://oauth.yandex.ru, grant it "
-            "Tracker/Wiki/Forms permissions, then set YANDEX_OAUTH_CLIENT_ID (and "
-            "YANDEX_OAUTH_CLIENT_SECRET for the headless device flow) and re-run.",
-            fg=typer.colors.RED,
-            err=True,
+        exit_with_error(
+            stated(
+                ExitCode.FAILURE,
+                "No OAuth app configured.",
+                "Register one at https://oauth.yandex.ru, grant it Tracker/Wiki/Forms "
+                "permissions, then set YANDEX_OAUTH_CLIENT_ID (and YANDEX_OAUTH_CLIENT_SECRET "
+                "for the headless device flow) and re-run.",
+            ),
+            output_format,
         )
-        raise typer.Exit(1)
 
     oauth_client = OAuthClient(
         client_id=oauth_config.client_id,
@@ -171,9 +175,11 @@ def login(
     )
 
     if implicit or oauth_config.client_secret is None:
-        token = _implicit_flow(oauth_client, Console(stderr=True))
+        token = _implicit_flow(oauth_client, Console(stderr=True), output_format=output_format)
     else:
-        token = _device_flow(oauth_client, device_name, Console(stderr=True))
+        token = _device_flow(
+            oauth_client, device_name, Console(stderr=True), output_format=output_format
+        )
 
     organization_id = _resolve_organization_id(_visible_organizations(token, config))
     # The token just obtained, whatever the environment holds.
@@ -229,7 +235,9 @@ def _suppressed_stderr() -> Iterator[None]:
             os.close(saved_stderr_fd)
 
 
-def _implicit_flow(oauth_client: OAuthClient, console: Console) -> str:
+def _implicit_flow(
+    oauth_client: OAuthClient, console: Console, *, output_format: str | None = None
+) -> str:
     """Open the authorize URL, then read the token the user pastes from the verify page."""
     url = oauth_client.authorize_url()
     console.print(f"Opening {url}")
@@ -240,16 +248,24 @@ def _implicit_flow(oauth_client: OAuthClient, console: Console) -> str:
         "Paste the token shown on the Yandex verification page", hide_input=True, err=True
     ).strip()
     if not token:
-        typer.secho(
-            "No token was pasted. Re-run `ycli auth login` and paste the token from the page.",
-            fg=typer.colors.RED,
-            err=True,
+        exit_with_error(
+            stated(
+                ExitCode.FAILURE,
+                "No token was pasted.",
+                "Re-run `ycli auth login` and paste the token from the page.",
+            ),
+            output_format,
         )
-        raise typer.Exit(1)
     return token
 
 
-def _device_flow(oauth_client: OAuthClient, device_name: str | None, console: Console) -> str:
+def _device_flow(
+    oauth_client: OAuthClient,
+    device_name: str | None,
+    console: Console,
+    *,
+    output_format: str | None = None,
+) -> str:
     """Request a device code, show it prominently, then poll until approved (or it fails)."""
     device = oauth_client.request_device_code(device_name=device_name)
     console.print(
@@ -270,15 +286,18 @@ def _device_flow(oauth_client: OAuthClient, device_name: str | None, console: Co
         if result.token is not None:
             return result.token.access_token.get_secret_value()
         if not result.pending:
-            typer.secho(f"Authorization failed: {result.error}", fg=typer.colors.RED, err=True)
-            raise typer.Exit(1)
-        if deadline is not None and time.monotonic() >= deadline:
-            typer.secho(
-                "The code expired before it was confirmed. Run `ycli auth login` again.",
-                fg=typer.colors.RED,
-                err=True,
+            exit_with_error(
+                stated(ExitCode.FAILURE, f"Authorization failed: {result.error}"), output_format
             )
-            raise typer.Exit(1)
+        if deadline is not None and time.monotonic() >= deadline:
+            exit_with_error(
+                stated(
+                    ExitCode.FAILURE,
+                    "The code expired before it was confirmed.",
+                    "Run `ycli auth login` again.",
+                ),
+                output_format,
+            )
         time.sleep(device.interval)
 
 

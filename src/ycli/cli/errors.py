@@ -15,8 +15,11 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TypeGuard
 
+import typer
 from pydantic import ValidationError
-from typer._click.exceptions import ClickException, UsageError
+
+# Typer exports no Click error base: pyproject caps typer below the minor that may move it.
+from typer._click.exceptions import ClickException
 
 from ycli.cli.exit_codes import ExitCode
 from ycli.settings import (
@@ -46,10 +49,33 @@ _SETTINGS_TITLES = frozenset({AppConfig.__name__, Credentials.__name__})
 class CLIError:
     """A fatal CLI error as a format prints it: its text, or the parts of the JSON envelope."""
 
-    kind: str
+    code: ExitCode
     message: str
     hint: str | None
     text: str
+
+    @property
+    def kind(self) -> str:
+        """The ``kind`` of the JSON envelope: the name of :attr:`code`."""
+        return self.code.kind
+
+
+def stated(code: ExitCode, message: str, hint: str | None = None) -> CLIError:
+    """An error the CLI says in one line of its own: what failed, then what to do.
+
+    Args:
+        code: The exit status it ends with.
+        message: What failed.
+        hint: The next step, if there is one.
+
+    Returns:
+        The error, its text the message and the hint on one line.
+
+    Examples:
+        >>> stated(ExitCode.USAGE, "DELETE /boards/7 — this deletes data.", "Pass --yes.").text
+        'DELETE /boards/7 — this deletes data. Pass --yes.'
+    """
+    return CLIError(code, message, hint, f"{message} {hint}" if hint else message)
 
 
 def describe_cli_error(exc: Exception) -> CLIError:
@@ -59,14 +85,14 @@ def describe_cli_error(exc: Exception) -> CLIError:
         exc: The fatal error.
 
     Returns:
-        The error's kind (the name of its exit code), message, hint and text.
+        The error's exit code, message, hint and text.
 
     Examples:
         >>> error = describe_cli_error(YandexNotFoundError("404 Not Found", status=404))
         >>> error.kind, error.message, error.text.splitlines()[0]
         ('not_found', '404 Not Found', 'Error: 404 Not Found')
     """
-    kind = exit_code_for(exc).kind
+    code = exit_code_for(exc)
     missing = missing_credentials(exc)
     if missing:
         message = (
@@ -76,7 +102,7 @@ def describe_cli_error(exc: Exception) -> CLIError:
             "Run `ycli auth login` to authenticate interactively, or export those environment "
             "variables yourself. Check status any time with `ycli auth status`."
         )
-        return CLIError(kind, message, hint, f"{message}\n\n{hint}")
+        return CLIError(code, message, hint, f"{message}\n\n{hint}")
     if _is_invalid_configuration(exc):
         message = "Invalid configuration:\n" + "\n".join(
             # A setting is named by its variable; the credentials' own error names them itself.
@@ -85,25 +111,33 @@ def describe_cli_error(exc: Exception) -> CLIError:
             else f"  {error['msg']}"
             for error in exc.errors()
         )
-        return CLIError(kind, message, None, message)
+        return CLIError(code, message, None, message)
     if isinstance(exc, ProfileError):
         message = f"Invalid configuration:\n  {exc}"
-        return CLIError(kind, message, None, message)
+        return CLIError(code, message, None, message)
     if isinstance(exc, ValidationError):
         message = "The request cannot be built:\n" + "\n".join(map(field_error, exc.errors()))
-        return CLIError(kind, message, None, message)
+        return CLIError(code, message, None, message)
+    if isinstance(exc, typer.Abort):  # a declined confirmation, or no answer to a prompt
+        return CLIError(code, "Aborted.", None, "Aborted.")
     if isinstance(exc, ClickException):  # Click prints its own text; this is for a JSON format
-        message = exc.format_message()
-        context = exc.ctx if isinstance(exc, UsageError) else None
-        hint = (
-            None
-            if context is None
-            else f"Try '{context.command_path} {context.help_option_names[0]}' for help."
-        )
+        message, hint = exc.format_message(), _help_hint(exc)
     else:
         message, hint = str(exc), next_step(exc)
     text = f"Error: {message}" + (f"\nHint: {hint}" if hint else "")
-    return CLIError(kind, message, hint, text)
+    return CLIError(code, message, hint, text)
+
+
+def _help_hint(exc: ClickException) -> str | None:
+    """Click's own "Try '<command> --help' for help." line, where Click prints one.
+
+    Click builds the line inside ``UsageError.show`` and returns it from nowhere, so it is
+    spelled here, under the same condition: the error has a context whose command has help.
+    """
+    context = getattr(exc, "ctx", None)
+    if context is None or context.command.get_help_option(context) is None:
+        return None
+    return f"Try '{context.command_path} {context.help_option_names[0]}' for help."
 
 
 def format_cli_error(exc: Exception) -> str:
@@ -127,7 +161,7 @@ def exit_code_for(exc: Exception) -> ExitCode:
         <ExitCode.FAILURE: 1>
     """
     if isinstance(exc, ClickException):  # a command line Click rejects: its own code, 2 or 1
-        return ExitCode(exc.exit_code)
+        return ExitCode(exc.exit_code) if exc.exit_code in ExitCode else ExitCode.FAILURE
     if missing_credentials(exc) or isinstance(exc, YandexAuthError):
         return ExitCode.AUTH
     # A bad setting, or a request the arguments given cannot build: nothing was sent.
