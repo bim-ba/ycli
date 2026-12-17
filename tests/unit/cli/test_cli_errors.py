@@ -8,7 +8,7 @@ import pytest
 import typer
 from pydantic import BaseModel, ValidationError
 from rich.text import Text
-from typer._click.exceptions import ClickException, UsageError
+from typer._click.exceptions import ClickException, NoSuchOption, UsageError
 
 from tests.hosts import FORMS_BASE, TRACKER_BASE
 from ycli.cli.app import main
@@ -670,6 +670,26 @@ def test_an_unmapped_error_is_a_failure_envelope_under_json(api, monkeypatch, ca
     monkeypatch.setattr("sys.argv", ["ycli", "-o", "yaml", *argv, *target])
     with pytest.raises(FileNotFoundError):
         main()
+
+
+def test_an_unmapped_error_without_text_is_named_by_its_type(monkeypatch, capsys):
+    """A bare ``RuntimeError()`` on a pipe still says what failed."""
+    _fail_with(monkeypatch, RuntimeError())
+    with pytest.raises(SystemExit) as exited:
+        main()
+    assert exited.value.code == ExitCode.FAILURE
+    assert json.loads(capsys.readouterr().err)["message"] == "RuntimeError"
+
+
+def test_a_root_command_reused_after_a_standalone_run_raises_as_click_does():
+    """A standalone run leaves no JSON printing behind for a later library call."""
+    from ycli.cli.app import app
+
+    command = typer.main.get_command(app)
+    with pytest.raises(SystemExit):
+        command.main(["-o", "json", "--help"], prog_name="ycli")
+    with pytest.raises(NoSuchOption):
+        command.make_context("ycli", ["-o", "json", "--bogus"])
 
 
 def test_an_unmapped_error_keeps_its_traceback_on_a_terminal(monkeypatch):

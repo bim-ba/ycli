@@ -78,7 +78,7 @@ when stdout is not a terminal, print one JSON object on one line:
 among them:
 
 - a command line the argument parser rejects (an unknown option, a missing argument, a bad
-  value): `usage`, exit code 2, wherever `-o` stands;
+  value): `usage`, exit code 2, wherever `-o` stands among the options the parser reads before the error;
 - an invalid `YCLI__…` setting: `usage`, exit code 2;
 - a command that deletes data or grants access, run without `--yes` where there is no terminal
   to ask on: `usage`, exit code 2;
@@ -99,8 +99,8 @@ The other formats print a failure as text on stderr:
 
 Two outputs depart from this on purpose:
 
-- a command that reports a check prints its report on stdout in the chosen format, then exits
-  non-zero. `ycli auth status` exits 4 when the credentials are missing or rejected; `ycli doctor`
-  exits non-zero when a check failed; `ycli sync` exits 1 when a file cannot be read and 8 when a
-  file and its object went apart;
-- a group given no command (`ycli -o json tracker`) prints its help on stdout and exits 2.
+- A command that reports a check prints its report on stdout in the chosen format, then exits
+  non-zero. `ycli auth status` exits 4 when the credentials are missing or rejected, and
+  `ycli doctor` exits non-zero when a check failed. `ycli sync` exits 1 when a file cannot be read
+  and 8 when a file and its object went apart.
+- A group given no command (`ycli -o json tracker`) prints its help on stdout and exits 2.

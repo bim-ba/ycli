@@ -123,7 +123,7 @@ def describe_cli_error(exc: Exception) -> CLIError:
     if isinstance(exc, ClickException):  # Click prints its own text; this is for a JSON format
         message, hint = exc.format_message(), _help_hint(exc)
     else:
-        message, hint = str(exc), next_step(exc)
+        message, hint = str(exc) or type(exc).__name__, next_step(exc)
     text = f"Error: {message}" + (f"\nHint: {hint}" if hint else "")
     return CLIError(code, message, hint, text)
 

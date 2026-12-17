@@ -70,9 +70,12 @@ class _Ycli(RootGroup):
     ) -> Any:
         """Run the CLI; only a standalone run prints a failure the JSON way."""
         self._prints_failures = standalone_mode
-        return super().main(
-            args, prog_name, complete_var, standalone_mode, windows_expand_args, **extra
-        )
+        try:
+            return super().main(
+                args, prog_name, complete_var, standalone_mode, windows_expand_args, **extra
+            )
+        finally:
+            self._prints_failures = False
 
     def make_context(
         self,
@@ -90,7 +93,7 @@ class _Ycli(RootGroup):
 
     def invoke(self, ctx: "_click.Context") -> Any:
         """Run the command; under a JSON format a failure Click would print is JSON too."""
-        with self._failures_as_json(ctx.meta[_ARGUMENTS], resilient=ctx.resilient_parsing):
+        with self._failures_as_json(ctx.meta.get(_ARGUMENTS, ()), resilient=ctx.resilient_parsing):
             return super().invoke(ctx)
 
     @contextmanager
