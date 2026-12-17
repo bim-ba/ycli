@@ -16,6 +16,7 @@ from dataclasses import dataclass
 from typing import TypeGuard
 
 from pydantic import ValidationError
+from typer._click.exceptions import ClickException, UsageError
 
 from ycli.cli.exit_codes import ExitCode
 from ycli.settings import (
@@ -91,9 +92,18 @@ def describe_cli_error(exc: Exception) -> CLIError:
     if isinstance(exc, ValidationError):
         message = "The request cannot be built:\n" + "\n".join(map(field_error, exc.errors()))
         return CLIError(kind, message, None, message)
-    hint = next_step(exc)
-    text = f"Error: {exc}" + (f"\nHint: {hint}" if hint else "")
-    return CLIError(kind, str(exc), hint, text)
+    if isinstance(exc, ClickException):  # Click prints its own text; this is for a JSON format
+        message = exc.format_message()
+        context = exc.ctx if isinstance(exc, UsageError) else None
+        hint = (
+            None
+            if context is None
+            else f"Try '{context.command_path} {context.help_option_names[0]}' for help."
+        )
+    else:
+        message, hint = str(exc), next_step(exc)
+    text = f"Error: {message}" + (f"\nHint: {hint}" if hint else "")
+    return CLIError(kind, message, hint, text)
 
 
 def format_cli_error(exc: Exception) -> str:
@@ -116,6 +126,8 @@ def exit_code_for(exc: Exception) -> ExitCode:
         >>> exit_code_for(RuntimeError("boom"))
         <ExitCode.FAILURE: 1>
     """
+    if isinstance(exc, ClickException):  # a command line Click rejects: its own code, 2 or 1
+        return ExitCode(exc.exit_code)
     if missing_credentials(exc) or isinstance(exc, YandexAuthError):
         return ExitCode.AUTH
     # A bad setting, or a request the arguments given cannot build: nothing was sent.

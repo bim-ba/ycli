@@ -4,6 +4,8 @@ import json
 
 import pytest
 from pydantic import BaseModel, ValidationError
+from rich.text import Text
+from typer._click.exceptions import ClickException, UsageError
 
 from tests.hosts import FORMS_BASE, TRACKER_BASE
 from ycli.cli.app import main
@@ -143,6 +145,8 @@ def test_an_invalid_configuration_exits_as_a_usage_error(monkeypatch):
         (YandexClientError("400", status=400), ExitCode.FAILURE),
         (YandexUnexpectedReplyError("the reply does not fit"), ExitCode.FAILURE),
         (YandexInvalidRequestError("pass exactly one of a or b"), ExitCode.USAGE),
+        (UsageError("No such option: --bogus"), ExitCode.USAGE),
+        (ClickException("cannot open the file"), ExitCode.FAILURE),
         (RuntimeError("anything unmapped"), ExitCode.FAILURE),
     ],
 )
@@ -341,9 +345,15 @@ def test_a_text_format_keeps_the_error_and_hint_lines(api, monkeypatch, capsys, 
     assert err == f"Error: {envelope['message']}\nHint: {envelope['hint']}\n"
 
 
-def test_an_invalid_configuration_under_json_is_a_usage_envelope(monkeypatch, capsys):
+@pytest.mark.parametrize("before_the_command", [True, False], ids=["root -o", "leaf -o"])
+def test_an_invalid_configuration_under_json_is_a_usage_envelope(
+    monkeypatch, capsys, before_the_command
+):
+    """The root fails before the command reads its ``-o``, so the raw command line tells."""
     monkeypatch.setenv("YCLI__HTTP__RETRIES", "-1")
-    monkeypatch.setattr("sys.argv", ["ycli", "-o", "json", "tracker", "queues", "list"])
+    command, option = ["tracker", "queues", "list"], ["-o", "json"]
+    argv = [*option, *command] if before_the_command else [*command, *option]
+    monkeypatch.setattr("sys.argv", ["ycli", *argv])
     with pytest.raises(SystemExit) as exited:
         main()
     assert exited.value.code == ExitCode.USAGE
@@ -360,3 +370,143 @@ def test_a_missing_credential_splits_into_a_message_and_a_hint(monkeypatch, tmp_
     assert error.hint is not None
     assert error.hint.startswith("Run `ycli auth login`")
     assert error.text == f"{error.message}\n\n{error.hint}"
+
+
+def test_an_invalid_configuration_with_a_text_format_after_the_command_stays_text(
+    monkeypatch, capsys
+):
+    monkeypatch.setenv("YCLI__HTTP__RETRIES", "-1")
+    monkeypatch.setattr("sys.argv", ["ycli", "tracker", "queues", "list", "-o", "yaml"])
+    with pytest.raises(SystemExit) as exited:
+        main()
+    assert exited.value.code == ExitCode.USAGE
+    assert capsys.readouterr().err.startswith("Invalid configuration:\n  YCLI__HTTP__RETRIES:")
+
+
+def _run(monkeypatch, capsys, argv: list[str]) -> tuple[int, str, str]:
+    """Run ``ycli argv`` through the console entry point: exit code, stdout, stderr."""
+    monkeypatch.setattr("sys.argv", ["ycli", *argv])
+    with pytest.raises(SystemExit) as exited:
+        main()
+    captured = capsys.readouterr()
+    return int(exited.value.code or 0), captured.out, captured.err
+
+
+@pytest.mark.parametrize(
+    ("argv", "message", "command"),
+    [
+        (
+            ["tracker", "queues", "list", "--bogus"],
+            "No such option: --bogus",
+            "tracker queues list",
+        ),
+        (["tracker", "issues", "get"], "Missing argument 'ISSUE_KEY'.", "tracker issues get"),
+        (
+            ["tracker", "queues", "list", "--limit", "0"],
+            "Invalid value for '--limit': 0 is not in the range x>=1.",
+            "tracker queues list",
+        ),
+        (["trakcer"], "No such command 'trakcer'. Did you mean 'tracker'?", ""),
+        (
+            ["auth", "login", "--dry-run"],
+            "Invalid value for --dry-run: auth login signs in and writes .env; there is nothing "
+            "to plan.",
+            "auth login",
+        ),
+    ],
+    ids=["unknown option", "missing argument", "bad value", "unknown command", "command refuses"],
+)
+@pytest.mark.parametrize("output_format", ["json", "ndjson"])
+@pytest.mark.parametrize("before_the_command", [True, False], ids=["root -o", "leaf -o"])
+def test_a_command_line_click_rejects_is_a_usage_envelope_under_json(
+    monkeypatch, capsys, argv, message, command, output_format, before_the_command
+):
+    option = ["-o", output_format]
+    code, out, err = _run(
+        monkeypatch, capsys, [*option, *argv] if before_the_command else [*argv, *option]
+    )
+    assert code == ExitCode.USAGE
+    assert out == ""
+    assert err.count("\n") == 1
+    assert json.loads(err) == {
+        "kind": "usage",
+        "message": message,
+        "hint": f"Try '{' '.join(['ycli', command]).strip()} --help' for help.",
+    }
+
+
+def test_a_format_the_command_line_cannot_name_falls_back_to_auto(monkeypatch, capsys):
+    code, _, piped = _run(monkeypatch, capsys, ["-o", "xml", "tracker", "queues", "list"])
+    assert code == ExitCode.USAGE
+    assert json.loads(piped)["message"].startswith("Invalid value for '--format' / '-o': 'xml'")
+    monkeypatch.setattr("rich.console.Console.is_terminal", property(lambda _console: True))
+    _, _, attended = _run(monkeypatch, capsys, ["-o", "xml", "tracker", "queues", "list"])
+    assert Text.from_ansi(attended).plain.startswith("Usage: ycli [OPTIONS] COMMAND [ARGS]...")
+
+
+@pytest.mark.parametrize("output_format", ["yaml", "pretty", "csv", "markdown", "name"])
+def test_a_text_format_leaves_a_command_line_error_to_click(monkeypatch, capsys, output_format):
+    argv = ["tracker", "queues", "list", "--bogus", "-o", output_format]
+    code, out, err = _run(monkeypatch, capsys, argv)
+    assert code == ExitCode.USAGE
+    assert out == ""
+    assert err.startswith(
+        "Usage: ycli tracker queues list [OPTIONS]\n"
+        "Try 'ycli tracker queues list --help' for help.\n"
+    )
+    assert "No such option: --bogus" in err
+
+
+def test_auto_on_a_terminal_leaves_a_command_line_error_to_click(monkeypatch, capsys):
+    monkeypatch.setattr("rich.console.Console.is_terminal", property(lambda _console: True))
+    code, _, err = _run(monkeypatch, capsys, ["tracker", "queues", "list", "--bogus"])
+    assert code == ExitCode.USAGE
+    assert Text.from_ansi(err).plain.startswith("Usage: ycli tracker queues list [OPTIONS]\n")
+
+
+@pytest.mark.parametrize(
+    "argv",
+    [
+        ["-o", "json", "--help"],
+        ["tracker", "queues", "list", "--help", "-o", "json"],
+        ["-o", "json", "--version"],
+    ],
+    ids=["root help", "command help", "version"],
+)
+def test_help_and_version_still_exit_zero_under_json(monkeypatch, capsys, argv):
+    code, out, err = _run(monkeypatch, capsys, argv)
+    assert (code, err) == (0, "")
+    assert out
+
+
+def test_a_group_given_no_command_prints_its_help_not_an_error(monkeypatch, capsys):
+    code, out, err = _run(monkeypatch, capsys, ["-o", "json", "tracker"])
+    assert (code, err) == (ExitCode.USAGE, "")
+    assert "Usage: ycli tracker [OPTIONS] COMMAND [ARGS]..." in out
+
+
+def test_completion_still_completes_a_command_line_click_would_reject(monkeypatch):
+    from typer.testing import CliRunner
+
+    from ycli.cli.app import app
+
+    words = "ycli -o json tracker queues list --bogus --li"
+    environment = {"_YCLI_COMPLETE": "complete_bash", "COMP_WORDS": words, "COMP_CWORD": "7"}
+    result = CliRunner().invoke(app, [], env=environment, prog_name="ycli")
+    assert (result.exit_code, result.output) == (0, "--limit\n")
+
+
+def test_a_commands_own_format_option_is_not_the_output_format(api, monkeypatch, capsys):
+    """``forms answers export --format json`` asks for a JSON file, not for JSON on stderr."""
+    survey = "686d0a1b2c3d4e5f00000030"
+    api.add("POST", f"{FORMS_BASE}/surveys/{survey}/answers/export", json={}, status=404)
+    monkeypatch.setattr("rich.console.Console.is_terminal", property(lambda _console: True))
+    argv = ["forms", "answers", "export", survey, "--format", "json"]
+    code, _, err = _run(monkeypatch, capsys, argv)
+    assert code == ExitCode.NOT_FOUND
+    assert Text.from_ansi(err).plain.startswith("Error: 404")
+
+
+def test_a_click_error_without_a_context_has_no_hint():
+    error = describe_cli_error(ClickException("cannot open the file"))
+    assert (error.kind, error.message, error.hint) == ("failure", "cannot open the file", None)

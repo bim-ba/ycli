@@ -4,13 +4,15 @@ Run a subcommand directly: ``uv run ycli wiki pages get <slug>`` (or ``python -m
 """
 
 import logging
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import TYPE_CHECKING, Annotated, Any
 
 import typer
 
 from ycli.cli.exit_codes import exit_codes_summary
-from ycli.cli.formats import OutputFormat, failed_format
+from ycli.cli.formats import OutputFormat, format_in, given_format
 from ycli.cli.lazy import RootGroup, SubApp
 from ycli.cli.typedefs import (
     BodyFileOption,
@@ -49,14 +51,45 @@ class _Ycli(RootGroup):
         ),
     )
 
+    def make_context(
+        self,
+        info_name: str | None,
+        args: list[str],
+        parent: "_click.Context | None" = None,
+        **extra: Any,
+    ) -> "_click.Context":
+        """Parse the root options; until a command reads its own, the raw ``-o`` is the format."""
+        resilient = bool(extra.get("resilient_parsing"))
+        if not resilient:
+            given_format.set(format_in(args))
+        with _command_line_errors_as_json(resilient=resilient):
+            return super().make_context(info_name, args, parent=parent, **extra)
+
     def invoke(self, ctx: "_click.Context") -> Any:
-        """Run the command; a failure keeps the ``--format`` it was given, for :func:`main`."""
-        try:
+        """Run the command; under a JSON format a command line Click rejects is JSON too."""
+        with _command_line_errors_as_json(resilient=ctx.resilient_parsing):
             return super().invoke(ctx)
-        except Exception:
-            # Click keeps the raw text; a leaf's own `-o` has landed in the root's params by now.
-            failed_format.set(OutputFormat(ctx.params["output_format"]))
+
+
+@contextmanager
+def _command_line_errors_as_json(*, resilient: bool) -> Iterator[None]:
+    """Print a command-line error as the JSON object under a JSON format; else Click prints it.
+
+    Completion parses resiliently and prints nothing; a bare group's help is not a failure.
+    """
+    from typer._click.exceptions import ClickException, NoArgsIsHelpError
+
+    try:
+        yield
+    except ClickException as exc:
+        from ycli.cli.errors import describe_cli_error
+        from ycli.cli.output import prints_json, render_error
+
+        output_format = given_format.get(OutputFormat.auto)
+        if resilient or isinstance(exc, NoArgsIsHelpError) or not prints_json(output_format):
             raise
+        render_error(describe_cli_error(exc), output_format)
+        raise typer.Exit(exc.exit_code) from exc
 
 
 def _render(
@@ -172,5 +205,5 @@ def main() -> None:
     try:
         invocation.run(app)
     except (YandexError, ValidationError, ProfileError) as exc:
-        render_error(describe_cli_error(exc), invocation.get(failed_format, OutputFormat.auto))
+        render_error(describe_cli_error(exc), invocation.get(given_format, OutputFormat.auto))
         raise SystemExit(exit_code_for(exc)) from exc

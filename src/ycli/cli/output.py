@@ -543,10 +543,15 @@ def render_error(error: CLIError, output_format: OutputFormat) -> None:
         error: What the error says.
         output_format: The ``--format`` choice of the failed command.
     """
-    if output_format is OutputFormat.auto:
-        output_format = OutputFormat.pretty if Console().is_terminal else OutputFormat.json
-    if output_format in {OutputFormat.json, OutputFormat.ndjson}:
+    if prints_json(output_format):
         envelope = {"kind": error.kind, "message": error.message, "hint": error.hint}
         typer.echo(_compact(envelope), err=True)
     else:
         typer.secho(error.text, fg=typer.colors.RED, err=True)
+
+
+def prints_json(output_format: OutputFormat) -> bool:
+    """Whether a failure under ``output_format`` prints JSON: json, ndjson, and auto on a pipe."""
+    if output_format is OutputFormat.auto:
+        return not Console().is_terminal
+    return output_format in {OutputFormat.json, OutputFormat.ndjson}

@@ -75,6 +75,7 @@ when stdout is not a terminal, print one JSON object on one line:
 
 `kind` is the name of the exit code from the table above, `message` says what failed, and
 `hint` is the next step, or `null` when there is none. Every other format prints the same as text,
-an `Error:` line and a `Hint:` line. A bad command line that the argument parser itself rejects
-(an unknown option, a missing argument) is still printed as text, with exit code 2, and so is an
-invalid `YCLI__…` setting when `-o` comes after the command.
+an `Error:` line and a `Hint:` line. A command line the argument parser rejects (an unknown option,
+a missing argument, a bad value) is a `usage` object too, with exit code 2, wherever `-o` stands;
+the other formats print the parser's own message. When the command line names no valid format,
+the default `auto` decides.
