@@ -100,7 +100,7 @@ class _Ycli(RootGroup):
         Otherwise Click prints it as before. Completion parses resiliently and prints nothing;
         a bare group's help is not a failure.
         """
-        # Typer exports no Click error base: pyproject caps typer below the minor that may move it.
+        # Typer exports no Click error base; a typer bump that moves it fails the CLI tests.
         from typer._click.exceptions import ClickException, NoArgsIsHelpError
 
         try:

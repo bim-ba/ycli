@@ -18,7 +18,7 @@ from typing import TypeGuard
 import typer
 from pydantic import ValidationError
 
-# Typer exports no Click error base: pyproject caps typer below the minor that may move it.
+# Typer exports no Click error base; a typer bump that moves it fails the CLI tests.
 from typer._click.exceptions import ClickException
 
 from ycli.cli.exit_codes import ExitCode
