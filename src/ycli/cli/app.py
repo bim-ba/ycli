@@ -4,10 +4,14 @@ Run a subcommand directly: ``uv run ycli wiki pages get <slug>`` (or ``python -m
 """
 
 import logging
+import sys
+from collections.abc import Iterator, Sequence
+from contextlib import contextmanager
 from pathlib import Path
-from typing import Annotated
+from typing import TYPE_CHECKING, Annotated, Any
 
 import typer
+from typer.core import TyperGroup
 
 from ycli.cli.exit_codes import exit_codes_summary
 from ycli.cli.formats import OutputFormat
@@ -21,6 +25,13 @@ from ycli.cli.typedefs import (
     YesOption,
 )
 from ycli.yandex.registry import SERVICES, about, start_command
+
+if TYPE_CHECKING:
+    # Typer vendors Click and exposes no public alias for these types.
+    from typer import _click
+
+# Where the root context keeps the command line it was given, for a failure to read again.
+_ARGUMENTS = "ycli.arguments"
 
 
 class _Ycli(RootGroup):
@@ -44,6 +55,113 @@ class _Ycli(RootGroup):
             command=True,
         ),
     )
+
+    # Click prints a failure only in a standalone run; otherwise the caller gets the exception.
+    _prints_failures = False
+
+    def main(
+        self,
+        args: Sequence[str] | None = None,
+        prog_name: str | None = None,
+        complete_var: str | None = None,
+        standalone_mode: bool = True,
+        windows_expand_args: bool = True,
+        **extra: Any,
+    ) -> Any:
+        """Run the CLI; only a standalone run prints a failure the JSON way."""
+        self._prints_failures = standalone_mode
+        try:
+            return super().main(
+                args, prog_name, complete_var, standalone_mode, windows_expand_args, **extra
+            )
+        finally:
+            self._prints_failures = False
+
+    def make_context(
+        self,
+        info_name: str | None,
+        args: list[str],
+        parent: "_click.Context | None" = None,
+        **extra: Any,
+    ) -> "_click.Context":
+        """Parse the root options, keeping the command line for a failure to read again."""
+        arguments = tuple(args)  # Click's parser consumes ``args`` in place
+        with self._failures_as_json(arguments, resilient=bool(extra.get("resilient_parsing"))):
+            context = super().make_context(info_name, args, parent=parent, **extra)
+        context.meta[_ARGUMENTS] = arguments
+        return context
+
+    def invoke(self, ctx: "_click.Context") -> Any:
+        """Run the command; under a JSON format a failure Click would print is JSON too."""
+        with self._failures_as_json(ctx.meta.get(_ARGUMENTS, ()), resilient=ctx.resilient_parsing):
+            return super().invoke(ctx)
+
+    @contextmanager
+    def _failures_as_json(self, arguments: Sequence[str], *, resilient: bool) -> Iterator[None]:
+        """Print a Click error or an abort as the JSON object under a JSON format.
+
+        Otherwise Click prints it as before. Completion parses resiliently and prints nothing;
+        a bare group's help is not a failure.
+        """
+        # Typer exports no Click error base; a typer bump that moves it fails the CLI tests.
+        from typer._click.exceptions import ClickException, NoArgsIsHelpError
+
+        try:
+            yield
+        except (ClickException, typer.Abort) as exc:
+            if resilient or not self._prints_failures or isinstance(exc, NoArgsIsHelpError):
+                raise
+            from ycli.cli.errors import describe_cli_error
+            from ycli.cli.output import prints_json, render_error
+
+            output_format = format_of(self, arguments)
+            if not prints_json(output_format):
+                raise
+            render_error(describe_cli_error(exc), output_format)
+            raise typer.Exit(exc.exit_code if isinstance(exc, ClickException) else 1) from exc
+
+
+def format_of(command: "_click.Command", arguments: Sequence[str]) -> OutputFormat:
+    """The ``--format`` a command line gives, read by Click's own parser as a run reads it.
+
+    The line is parsed again without running anything and without failing: an unknown option
+    is skipped and a value that does not convert reads as unset, so a line Click rejects still
+    gives what it can. The root's ``-o`` counts, then the command's global one; a command's own
+    ``--format`` (``forms answers export``) is not the output format.
+
+    Args:
+        command: The root command.
+        arguments: The command line after the program name.
+
+    Returns:
+        The format the line names, ``auto`` if it names none.
+
+    Examples:
+        >>> root = typer.main.get_command(app)
+        >>> format_of(root, ["-vojson", "tracker", "queues", "list", "--bogus"])
+        <OutputFormat.json: 'json'>
+        >>> format_of(root, ["forms", "answers", "export", "S", "--format", "json"])
+        <OutputFormat.auto: 'auto'>
+    """
+    from ycli.cli.global_options import leaf_name
+
+    def parsed(command: "_click.Command", name: str | None, words: list[str], parent: Any) -> Any:
+        return command.make_context(
+            name, words, parent=parent, resilient_parsing=True, ignore_unknown_options=True
+        )
+
+    context = parsed(command, None, [*arguments], None)
+    found = context.params.get("output_format")
+    # A group's words after its own options; Click names the first of them only privately.
+    while isinstance(context.command, TyperGroup) and (
+        words := [*context._protected_args, *context.args]
+    ):
+        name, sub_command, rest = context.command.resolve_command(context, words)
+        if sub_command is None:
+            break
+        context = parsed(sub_command, name, rest, context)
+        found = context.params.get(leaf_name("output_format")) or found
+    return OutputFormat(found or OutputFormat.auto)
 
 
 def _render(
@@ -84,9 +202,9 @@ app = typer.Typer(
 )
 
 
-def _version_callback(value: bool) -> None:
+def _version_callback(context: typer.Context, value: bool) -> None:
     """Eager ``--version``: print the installed version and exit before any command runs."""
-    if value:
+    if value and not context.resilient_parsing:  # a line read again only to find its format
         from ycli import __version__
 
         # violation(arch-4): eager, it runs before any command, so there is no result to return;
@@ -145,15 +263,24 @@ def _main(
 
 
 def main() -> None:
-    """Console-script entry point (``ycli`` / ``yandex-cli``): a failure exits by its kind."""
-    from pydantic import ValidationError
+    """Console-script entry point (``ycli`` / ``yandex-cli``): a failure exits by its kind.
 
-    from ycli.cli.errors import exit_code_for, format_cli_error
-    from ycli.settings import ProfileError
-    from ycli.yandex.errors import YandexError
-
+    Under a JSON format an error ycli does not map is the envelope too, with exit 1; in a text
+    format its traceback stays, for a report.
+    """
     try:
         app()
-    except (YandexError, ValidationError, ProfileError) as exc:
-        typer.secho(format_cli_error(exc), fg=typer.colors.RED, err=True)
+    except Exception as exc:  # imports wait for a failure: ``--version`` stays light
+        from pydantic import ValidationError
+
+        from ycli.cli.errors import describe_cli_error, exit_code_for
+        from ycli.cli.output import prints_json, render_error
+        from ycli.settings import ProfileError
+        from ycli.yandex.errors import YandexError
+
+        output_format = format_of(typer.main.get_command(app), sys.argv[1:])
+        mapped = isinstance(exc, YandexError | ValidationError | ProfileError)
+        if not mapped and not prints_json(output_format):
+            raise
+        render_error(describe_cli_error(exc), output_format)
         raise SystemExit(exit_code_for(exc)) from exc

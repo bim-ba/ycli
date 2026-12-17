@@ -18,6 +18,7 @@ from __future__ import annotations
 import json
 import sys
 from dataclasses import dataclass
+from functools import partial
 from typing import TYPE_CHECKING, Any
 
 import httpx2
@@ -44,27 +45,25 @@ def attended() -> bool:
 GRANTS_ACCESS_HELP = "Grants access: asks before it is sent (--yes to skip)."
 
 
-def confirm_on_the_terminal(plan: PlannedRequest) -> bool:
+def confirm_on_the_terminal(plan: PlannedRequest, output_format: str | None = None) -> bool:
     """Ask the person at the terminal whether ``plan`` may be sent.
 
     Args:
         plan: The request about to go out.
+        output_format: The command's ``--format``, which the refusal is printed in.
 
     Returns:
-        ``True``: a declined prompt and a missing terminal both end the command themselves.
-
-    Raises:
-        typer.Exit: Nobody can be asked; exits as a usage error that says to pass ``--yes``.
+        ``True``: a declined prompt aborts (exit 1), and with nobody to ask the command ends
+        as a usage error that says to pass ``--yes``.
     """
     does = "grants access" if plan.grants_access else "deletes data"
     what = f"{plan.method} {plan.url} — this {does}."
     if not attended():
-        typer.secho(
-            f"{what} Pass --yes to confirm; there is no terminal to ask on.",
-            fg=typer.colors.RED,
-            err=True,
-        )
-        raise typer.Exit(ExitCode.USAGE)
+        from ycli.cli.errors import stated
+        from ycli.cli.output import exit_with_error
+
+        refusal = "Pass --yes to confirm; there is no terminal to ask on."
+        exit_with_error(stated(ExitCode.USAGE, what, refusal), output_format)
     typer.confirm(f"{what} Continue?", abort=True, err=True)
     return True
 
@@ -84,7 +83,9 @@ def guard_of(options: Mapping[str, Any]) -> Guard:
     """
     return Guard(
         dry_run=bool(options.get("dry_run")),
-        confirm=None if options.get("yes") else confirm_on_the_terminal,
+        confirm=None
+        if options.get("yes")
+        else partial(confirm_on_the_terminal, output_format=options.get("output_format")),
     )
 
 

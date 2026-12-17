@@ -51,15 +51,56 @@ The settings of the HTTP transport (`YCLI__MCP__*`) are in
 A failed command exits with a code that says what kind of failure it was, so a script can branch
 without parsing the message.
 
-| Code | Meaning | When |
+| Code | `kind` | When |
 |---|---|---|
-| 0 | ok | the command succeeded |
-| 1 | failure | any other failure: a 4xx the API rejected, an unmapped error, a declined confirmation |
-| 2 | usage | a bad command line or an invalid `YCLI__…` setting |
-| 3 | not found | the API answered 404, or the token cannot see the object |
-| 4 | auth | 401 or 403, or no credentials |
-| 5 | rate limited | the API answered 429 and the retries ran out (the hint shows `Retry-After`) |
-| 6 | transient | a 5xx, a timeout or a lost connection: worth retrying later |
-| 7 | changes | nothing failed: with `--exit-code`, `ycli sync` found something to push |
-| 8 | diverged | a file and its object went apart: the object changed on the server since the file was read, or is gone |
-| 9 | stale | a listing cannot go on from its token any more: start it again without the token |
+| 0 | `ok` | the command succeeded |
+| 1 | `failure` | any other failure: a 4xx the API rejected, an unmapped error, a declined confirmation |
+| 2 | `usage` | a bad command line or an invalid `YCLI__…` setting |
+| 3 | `not_found` | the API answered 404, or the token cannot see the object |
+| 4 | `auth` | 401 or 403, or no credentials |
+| 5 | `rate_limited` | the API answered 429 and the retries ran out (the hint shows `Retry-After`) |
+| 6 | `transient` | a 5xx, a timeout or a lost connection: worth retrying later |
+| 7 | `changes` | nothing failed: with `--exit-code`, `ycli sync` found something to push |
+| 8 | `diverged` | a file and its object went apart: the object changed on the server since the file was read, or is gone |
+| 9 | `stale` | a listing cannot go on from its token any more: start it again without the token |
+
+### Error output
+
+A failure prints nothing on stdout. On stderr, `-o json` and `-o ndjson`, and the default `auto`
+when stdout is not a terminal, print one JSON object on one line:
+
+```json
+{"kind":"not_found","message":"404 Not Found for GET https://api.tracker.yandex.net/v3/issues/TRACKER-1: Issue does not exist.","hint":"check the id or key, and that the token's organization and user can see it (Yandex answers 404 for an object the caller may not read)."}
+```
+
+`kind` is the name of the exit code from the table above, `message` says what failed, and
+`hint` is the next step, or `null` when there is none. ycli reports every failure this way,
+among them:
+
+- a command line the argument parser rejects (an unknown option, a missing argument, a bad
+  value): `usage`, exit code 2, wherever `-o` stands among the options the parser reads before the error;
+- an invalid `YCLI__…` setting: `usage`, exit code 2;
+- a command that deletes data or grants access, run without `--yes` where there is no terminal
+  to ask on: `usage`, exit code 2;
+- a declined confirmation, and an error ycli does not map: `failure`, exit code 1.
+
+When the command line names no valid format, the default `auto` applies. Only the global
+`-o`/`--format` counts: the `--format` of `forms answers export` names the format of the file it
+exports.
+
+The other formats print a failure as text on stderr:
+
+- an API error: an `Error:` line and a `Hint:` line;
+- a missing credential, an invalid setting and a request the arguments cannot build: a message of
+  their own, without `Error:` and `Hint:`;
+- a command line the argument parser rejects: a `Usage:` line, a pointer to `--help` and the
+  error;
+- an error ycli does not map: a traceback.
+
+Two outputs depart from this on purpose:
+
+- A command that reports a check prints its report on stdout in the chosen format, then exits
+  non-zero. `ycli auth status` exits 4 when the credentials are missing or rejected, and
+  `ycli doctor` exits non-zero when a check failed. `ycli sync` exits 1 when a file cannot be read
+  and 8 when a file and its object went apart.
+- A group given no command (`ycli -o json tracker`) prints its help on stdout and exits 2.

@@ -26,7 +26,7 @@ from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from pathlib import Path
 from types import NoneType, UnionType
-from typing import TYPE_CHECKING, Annotated, Any, Union, get_args, get_origin
+from typing import TYPE_CHECKING, Annotated, Any, NoReturn, Union, get_args, get_origin
 
 import typer
 import yaml
@@ -43,6 +43,8 @@ from ycli.yandex.sync.marks import Identity
 
 if TYPE_CHECKING:
     from collections.abc import Iterator, Sequence
+
+    from ycli.cli.errors import CLIError
 
 
 class SerializationStrategy(ABC):
@@ -529,3 +531,41 @@ def render(result: object, output_format: OutputFormat, declared: object = None)
             raise typer.Exit(code)
         case _:
             raise TypeError(f"a command returned {type(result).__name__}, which has no rendering")
+
+
+def render_error(error: CLIError, output_format: OutputFormat) -> None:
+    """Print a fatal error to stderr: one JSON object under a JSON format, its text otherwise.
+
+    The object is ``{"kind", "message", "hint"}``; ``auto`` is a JSON format where it prints
+    JSON, on a pipe. stdout stays empty, so a script reads a failure as it reads a result.
+
+    Args:
+        error: What the error says.
+        output_format: The ``--format`` choice of the failed command.
+    """
+    if prints_json(output_format):
+        envelope = {"kind": error.kind, "message": error.message, "hint": error.hint}
+        typer.echo(_compact(envelope), err=True)
+    else:
+        typer.secho(error.text, fg=typer.colors.RED, err=True)
+
+
+def exit_with_error(error: CLIError, output_format: str | None) -> NoReturn:
+    """Print ``error`` as :func:`render_error` does, then end the command with its exit code.
+
+    Args:
+        error: What the error says.
+        output_format: The parsed ``--format`` of the command; unset is ``auto``.
+
+    Raises:
+        typer.Exit: Always, with the error's exit code.
+    """
+    render_error(error, OutputFormat(output_format or OutputFormat.auto))
+    raise typer.Exit(error.code)
+
+
+def prints_json(output_format: OutputFormat) -> bool:
+    """Whether a failure under ``output_format`` prints JSON: json, ndjson, and auto on a pipe."""
+    if output_format is OutputFormat.auto:
+        return not Console().is_terminal
+    return output_format in {OutputFormat.json, OutputFormat.ndjson}

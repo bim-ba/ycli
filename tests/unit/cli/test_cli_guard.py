@@ -1,6 +1,7 @@
 """The CLI's gate on destructive operations: asks first, ``--yes`` skips, no terminal refuses."""
 
 import asyncio
+import json
 from http import HTTPMethod
 
 import httpx2
@@ -175,7 +176,7 @@ def test_a_grant_asks_in_words_of_its_own(asked, monkeypatch, capsys):
     assert len(asked) == 1  # --yes asks nothing
     _attended(monkeypatch, False)
     with pytest.raises(typer.Exit) as stopped:
-        _check_grant({})
+        _check_grant({"output_format": "yaml"})
     assert stopped.value.exit_code == ExitCode.USAGE
     said = capsys.readouterr().err
     assert "this grants access. Pass --yes to confirm; there is no terminal" in said
@@ -184,7 +185,7 @@ def test_a_grant_asks_in_words_of_its_own(asked, monkeypatch, capsys):
 def test_without_a_terminal_a_delete_and_a_grant_say_which_they_are(monkeypatch, capsys):
     _attended(monkeypatch, False)
     with pytest.raises(typer.Exit):
-        _check({})
+        _check({"output_format": "yaml"})
     assert "this deletes data. Pass --yes" in capsys.readouterr().err
 
 
@@ -206,7 +207,7 @@ def test_a_command_that_grants_access_asks_and_a_dry_run_of_it_does_not(api, ask
     runner.invoke(app, ["-o", "json", *GRANT_ACCESS, "--yes"])
     assert len(asked) == 1 and len(api.calls) == 2
     _attended(monkeypatch, False)
-    refused = runner.invoke(app, GRANT_ACCESS)
+    refused = runner.invoke(app, [*GRANT_ACCESS, "-o", "yaml"])
     assert refused.exit_code == ExitCode.USAGE and len(api.calls) == 2
     assert "this grants access. Pass --yes" in refused.stderr
 
@@ -237,3 +238,32 @@ def test_the_help_of_a_command_says_it_grants_access_where_its_tool_is_marked():
             wrong.append(case.id)
     assert not wrong
     assert said == marks and len(marks) == 14
+
+
+def test_without_a_terminal_the_refusal_is_a_usage_envelope_under_json(api, monkeypatch):
+    _attended(monkeypatch, False)
+    refused = runner.invoke(app, ["-o", "json", *GRANT_ACCESS])
+    assert (refused.exit_code, refused.stdout, api.calls) == (ExitCode.USAGE, "", [])
+    assert json.loads(refused.stderr) == {
+        "kind": "usage",
+        "message": "POST https://api.wiki.yandex.net/v1/pages/7/access — this grants access.",
+        "hint": "Pass --yes to confirm; there is no terminal to ask on.",
+    }
+
+
+@pytest.mark.parametrize(
+    ("output_format", "said"),
+    [("json", '{"kind":"failure","message":"Aborted.","hint":null}\n'), ("yaml", "Aborted.\n")],
+)
+def test_a_declined_prompt_aborts_in_the_format_of_the_command(
+    api, monkeypatch, output_format, said
+):
+    _attended(monkeypatch, True)
+
+    def decline(text: str, *, abort: bool, err: bool) -> bool:
+        raise typer.Abort
+
+    monkeypatch.setattr(guard.typer, "confirm", decline)
+    declined = runner.invoke(app, ["-o", output_format, *GRANT_ACCESS])
+    assert (declined.exit_code, declined.stdout, declined.stderr) == (1, "", said)
+    assert api.calls == []

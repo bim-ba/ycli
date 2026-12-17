@@ -1,5 +1,6 @@
 """`ycli auth login` — hybrid device/implicit OAuth flow, org resolution, .env write."""
 
+import json
 import os
 import webbrowser
 from io import StringIO
@@ -386,3 +387,70 @@ def test_login_refuses_dry_run(monkeypatch):
     result = runner.invoke(cli.app, ["auth", "login", "--dry-run"])
     assert result.exit_code == 2
     assert "nothing to plan" in result.output
+
+
+def _expired(api, monkeypatch) -> None:
+    _stub_device_code(api)
+    api.add("POST", TOKEN_URL, json={"error": "authorization_pending"}, status=400)
+    clock = iter(range(0, 10_000, 100))
+    monkeypatch.setattr("time.monotonic", lambda: next(clock))
+
+
+def _denied(api, monkeypatch) -> None:
+    _stub_device_code(api)
+    api.add("POST", TOKEN_URL, json={"error": "access_denied"}, status=400)
+
+
+@pytest.mark.parametrize(
+    ("app_env", "prepare", "typed", "message", "hint"),
+    [
+        (
+            {},
+            None,
+            None,
+            "No OAuth app configured.",
+            "Register one at https://oauth.yandex.ru, grant it Tracker/Wiki/Forms permissions, "
+            "then set YANDEX_OAUTH_CLIENT_ID (and YANDEX_OAUTH_CLIENT_SECRET for the headless "
+            "device flow) and re-run.",
+        ),
+        (
+            {"YANDEX_OAUTH_CLIENT_ID": "app-id"},
+            None,
+            "   \n",
+            "No token was pasted.",
+            "Re-run `ycli auth login` and paste the token from the page.",
+        ),
+        (
+            {"YANDEX_OAUTH_CLIENT_ID": "app-id", "YANDEX_OAUTH_CLIENT_SECRET": "app-secret"},
+            _denied,
+            None,
+            "Authorization failed: access_denied",
+            None,
+        ),
+        (
+            {"YANDEX_OAUTH_CLIENT_ID": "app-id", "YANDEX_OAUTH_CLIENT_SECRET": "app-secret"},
+            _expired,
+            None,
+            "The code expired before it was confirmed.",
+            "Run `ycli auth login` again.",
+        ),
+    ],
+    ids=["no oauth app", "blank token", "device flow refused", "code expired"],
+)
+def test_a_failed_login_prints_the_envelope_under_json_and_its_line_in_text(
+    api, monkeypatch, app_env, prepare, typed, message, hint
+):
+    for name, value in app_env.items():
+        monkeypatch.setenv(name, value)
+    if prepare is not None:
+        prepare(api, monkeypatch)
+    as_json = runner.invoke(cli.app, ["-o", "json", "auth", "login", "--yes"], input=typed)
+    # The runner, not ycli, echoes a hidden prompt's newline to stdout, not after the prompt.
+    assert (as_json.exit_code, as_json.stdout.strip()) == (1, "")
+    envelope = json.loads(as_json.stderr[as_json.stderr.index('{"kind"') :])
+    assert envelope == {"kind": "failure", "message": message, "hint": hint}
+    if prepare is not None:
+        prepare(api, monkeypatch)
+    as_text = runner.invoke(cli.app, ["-o", "yaml", "auth", "login", "--yes"], input=typed)
+    assert as_text.exit_code == 1
+    assert as_text.stderr.endswith(" ".join(filter(None, [message, hint])) + "\n")
