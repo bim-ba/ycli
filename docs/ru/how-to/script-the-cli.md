@@ -103,10 +103,10 @@ case $? in
 esac
 ```
 
-Когда вывод идёт в конвейер, сама ошибка тоже приходит в stderr как JSON: её `kind` называет код возврата, а `hint` говорит, что делать дальше ([вывод ошибки](../reference/configuration.md#error-output)).
+Когда вывод идёт в конвейер, сама ошибка тоже приходит в stderr как JSON: её `kind` называет код возврата, а `hint` подсказывает, что делать дальше ([вывод ошибки](../reference/configuration.md#error-output)). Предупреждения, которые ycli пишет в журнал, попадают в тот же stderr текстовыми строками перед объектом, поэтому читайте последнюю строку или задайте `YCLI__LOGGING__FORMAT=json`, чтобы каждая строка была JSON.
 
 ```bash
-ycli tracker issues get TRACKER-1 2> error.json > issue.json || jq -r '.kind, .hint' error.json
+ycli tracker issues get TRACKER-1 2> error.json > issue.json || tail -n 1 error.json | jq -r '.kind, .hint'
 ```
 
 ## Автодополнение команд по Tab

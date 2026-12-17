@@ -74,8 +74,33 @@ when stdout is not a terminal, print one JSON object on one line:
 ```
 
 `kind` is the name of the exit code from the table above, `message` says what failed, and
-`hint` is the next step, or `null` when there is none. Every other format prints the same as text,
-an `Error:` line and a `Hint:` line. A command line the argument parser rejects (an unknown option,
-a missing argument, a bad value) is a `usage` object too, with exit code 2, wherever `-o` stands;
-the other formats print the parser's own message. When the command line names no valid format,
-the default `auto` decides.
+`hint` is the next step, or `null` when there is none. ycli reports every failure this way,
+among them:
+
+- a command line the argument parser rejects (an unknown option, a missing argument, a bad
+  value): `usage`, exit code 2, wherever `-o` stands;
+- an invalid `YCLI__…` setting: `usage`, exit code 2;
+- a command that deletes data or grants access, run without `--yes` where there is no terminal
+  to ask on: `usage`, exit code 2;
+- a declined confirmation, and an error ycli does not map: `failure`, exit code 1.
+
+When the command line names no valid format, the default `auto` applies. Only the global
+`-o`/`--format` counts: the `--format` of `forms answers export` names the format of the file it
+exports.
+
+The other formats print a failure as text on stderr:
+
+- an API error: an `Error:` line and a `Hint:` line;
+- a missing credential, an invalid setting and a request the arguments cannot build: a message of
+  their own, without `Error:` and `Hint:`;
+- a command line the argument parser rejects: a `Usage:` line, a pointer to `--help` and the
+  error;
+- an error ycli does not map: a traceback.
+
+Two outputs depart from this on purpose:
+
+- a command that reports a check prints its report on stdout in the chosen format, then exits
+  non-zero. `ycli auth status` exits 4 when the credentials are missing or rejected; `ycli doctor`
+  exits non-zero when a check failed; `ycli sync` exits 1 when a file cannot be read and 8 when a
+  file and its object went apart;
+- a group given no command (`ycli -o json tracker`) prints its help on stdout and exits 2.
