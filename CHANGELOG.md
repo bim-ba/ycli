@@ -9,6 +9,25 @@ released sections by hand.
 
 <!-- version list -->
 
+## v0.147.0 (2026-12-17)
+
+### Build System
+
+- Re-lock uv.lock for 0.146.0
+  ([`d6dbd44`](https://github.com/bim-ba/ycli/commit/d6dbd4488ec35c6eda8e83755b296704add56d1b))
+
+### Documentation
+
+- **readme**: Name DataLens in the tagline ([#628](https://github.com/bim-ba/ycli/pull/628),
+  [`9ff1090`](https://github.com/bim-ba/ycli/commit/9ff1090431f133f70e24cb661d4f3587a578ecee))
+
+### Features
+
+- **cli**: Print failures as the contract's JSON error object
+  ([#629](https://github.com/bim-ba/ycli/pull/629),
+  [`2eaa712`](https://github.com/bim-ba/ycli/commit/2eaa7125a05259683767c3b1b930209ef0248879))
+
+
 ## v0.146.0 (2026-12-02)
 
 ### Build System
