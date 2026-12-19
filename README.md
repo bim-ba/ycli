@@ -134,14 +134,14 @@ Timeouts, retries, limits, logging and the exit codes are in the [configuration 
 
 <img src="https://raw.githubusercontent.com/bim-ba/ycli/main/docs/assets/coverage.svg" alt="470 operations across 89 resources: Tracker 190, Wiki 58, Forms 86, DataLens 136" width="760">
 
-`ycli` wraps **470 operations across 89 resources** of the Tracker, Wiki, Forms, and DataLens API. Every one is reachable from the **Python SDK** and the **CLI**, and 460 **MCP** tools serve them to agents (458 per service plus `schema_get`, `status_get`).
+`ycli` wraps **470 operations across 89 resources** of the Tracker, Wiki, Forms, and DataLens API. Every one is reachable from the **Python SDK** and the **CLI**, and 469 **MCP** tools serve them to agents (467 per service plus `schema_get`, `status_get`).
 
 > **Legend.** ✅ in **CLI** or **MCP** means the resource is reachable on that surface; MCP tools carry honest hints (reads are `readOnlyHint`, writes say whether they are destructive or idempotent), and `ycli mcp start --read-only` serves only the reads. Resource and operation names link to the official **Yandex API reference**. An operation has one of three states against what Yandex publishes. **Covered** (no mark): ycli sends every published parameter and reads every published field. **Partial** (◐): ycli wraps it and differs somewhere; the mark links to the row that says where and why. **Not covered** (○): Yandex publishes it and ycli does not wrap it; these are listed under each service. Wiki, Forms and DataLens are measured against their OpenAPI documents; Tracker publishes none, so its state is measured against the reference pages (operations, and query parameters where a page lists them). DataLens is in progress, wrapped section by section: the operations of a section ycli has not begun are pending, not missing. Generated from the code by [`scripts/gen_coverage.py`](scripts/gen_coverage.py); do not edit by hand.
 
 ### Tracker
 
 <details>
-<summary><b>34 resources · 190 operations · 187 MCP tools</b></summary>
+<summary><b>34 resources · 190 operations · 190 MCP tools</b></summary>
 
 **Issues & work items**
 
@@ -217,7 +217,7 @@ Timeouts, retries, limits, logging and the exit codes are in the [configuration 
 ### Wiki
 
 <details>
-<summary><b>10 resources · 58 operations · 56 MCP tools</b></summary>
+<summary><b>10 resources · 58 operations · 59 MCP tools</b></summary>
 
 **Pages**
 
@@ -259,7 +259,7 @@ Timeouts, retries, limits, logging and the exit codes are in the [configuration 
 ### Forms
 
 <details>
-<summary><b>16 resources · 86 operations · 79 MCP tools</b></summary>
+<summary><b>16 resources · 86 operations · 82 MCP tools</b></summary>
 
 **Surveys & questions**
 

@@ -1,7 +1,7 @@
-"""Tracker issue-attachments FastMCP tools: list, get, delete and base64 uploads.
+"""Tracker issue-attachments FastMCP tools: list, get, download, delete and base64 uploads.
 
-Downloading an attachment's or thumbnail's raw bytes is CLI/SDK-only (a base64 blob is not a
-useful MCP payload). The upload direction is exposed: an agent supplies a small file as base64.
+A download hands the file over as a file (an image as an image), which a client that takes files
+from tools saves where the agent opens it. An upload takes a small file as base64.
 """
 
 from typing import Annotated
@@ -9,6 +9,7 @@ from typing import Annotated
 from fastmcp.dependencies import Depends
 from pydantic import Base64Bytes, Field
 
+from ycli.settings import AppConfig
 from ycli.yandex.models import Ack, ItemList
 from ycli.yandex.tracker.attachments.models import Attachment
 from ycli.yandex.tracker.client import TrackerClient
@@ -16,7 +17,12 @@ from ycli.yandex.tracker.dependencies import (
     DESTRUCTIVE,
     RO,
     WRITE,
+    FileResult,
     IssueKey,
+    Part,
+    app_config,
+    file_result,
+    for_part,
     new_server,
     tracker_client,
 )
@@ -34,10 +40,8 @@ def list_(
 ) -> ItemList[Attachment]:
     """Files attached to a Tracker issue — name, size, MIME type, uploader, download URLs.
 
-    Returns metadata only (an ``ItemList[Attachment]``); use it to discover a file's id and name.
-    Downloading the file's or thumbnail's raw bytes is CLI/SDK-only — run
-    ``ycli tracker attachments download <ISSUE> <FILE_ID> <FILENAME>`` — because binary blobs
-    are not an MCP payload.
+    Returns metadata only (an ``ItemList[Attachment]``); use it to discover a file's id and name,
+    which ``attachments_download`` takes to hand the file itself over.
     """
     return client.attachments.list(issue_key)
 
@@ -53,9 +57,53 @@ def get(
 ) -> Attachment:
     """One attachment's metadata (name, size, MIME type, uploader, download URL).
 
-    Downloading the bytes is CLI/SDK-only: ``ycli tracker attachments download``.
+    ``attachments_download`` hands the file itself over.
     """
     return client.attachments.get(issue_key, file_id)
+
+
+@mcp.tool(
+    name="attachments_download",
+    annotations={**RO, "title": "Download Tracker issue attachment"},
+)
+def download(
+    issue_key: Annotated[str, Field(description="Issue key or id, e.g. ``JUNE-2``.")],
+    file_id: Annotated[str, Field(description="Attachment file id, from ``attachments_list``.")],
+    filename: Annotated[str, Field(description="Attachment file name, from ``attachments_list``.")],
+    part: Part = None,
+    client: TrackerClient = Depends(tracker_client),
+    config: AppConfig = Depends(app_config),
+) -> FileResult:
+    """An attachment of a Tracker issue, handed over as a file (an image as an image).
+
+    A client that takes files from tools saves it where you can open it (Claude Code and Cowork do);
+    a line before it names the file, its type and size. A file bigger than one answer carries
+    (``YCLI__HTTP__MAX_TOOL_FILE_BYTES``) comes in parts: the answer to part 1 says how many,
+    ``part`` asks for each of the others, and you join them in order.
+    """
+    limit = config.http.max_tool_file_bytes
+    data = for_part(client, part, limit).attachments.download(issue_key, file_id, filename)
+    return file_result(data, limit=limit, name=filename, part=part)
+
+
+@mcp.tool(
+    name="attachments_thumbnails_download",
+    annotations={**RO, "title": "Download Tracker attachment thumbnail"},
+)
+def thumbnails_download(
+    issue_key: Annotated[str, Field(description="Issue key or id, e.g. ``JUNE-2``.")],
+    file_id: Annotated[str, Field(description="Attachment file id, from ``attachments_list``.")],
+    part: Part = None,
+    client: TrackerClient = Depends(tracker_client),
+    config: AppConfig = Depends(app_config),
+) -> FileResult:
+    """The preview thumbnail of an image attached to a Tracker issue, as an image to look at.
+
+    Only a graphic file has a thumbnail; ``attachments_download`` hands over the file itself.
+    """
+    limit = config.http.max_tool_file_bytes
+    data = for_part(client, part, limit).attachments.thumbnails_download(issue_key, file_id)
+    return file_result(data, limit=limit, part=part)
 
 
 @mcp.tool(

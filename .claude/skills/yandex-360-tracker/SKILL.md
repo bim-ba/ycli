@@ -85,9 +85,11 @@ Every Tracker MCP tool follows the `tracker_<resource>_<action>`
 naming (the rows above cover the reads you reach for most; every write below is a tool
 too — `tracker_issues_create`, `tracker_comments_create`, `tracker_transitions_execute`, …).
 To see the exact list for your build, start the server (`ycli mcp start`) and enumerate
-its tools. The Tracker operations **not** on MCP are the binary downloads
-(`attachments download` / `thumbnails-download`) and `attachments import-for-comment` — CLI/SDK-only. File uploads
-(`attachments upload` / `upload-temp`) are on MCP as base64, for small files.
+its tools. The one Tracker operation **not** on MCP is `attachments import-for-comment`, which reads a
+local file — CLI/SDK-only. Downloads (`tracker_attachments_download`,
+`tracker_attachments_thumbnails_download`, `tracker_entities_attachments_download`) hand the
+file over as a file; file uploads (`attachments upload` / `upload-temp`) are on MCP as base64,
+for small files.
 
 ### Search — Tracker Query Language
 

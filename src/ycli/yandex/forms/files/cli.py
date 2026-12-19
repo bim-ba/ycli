@@ -1,7 +1,7 @@
 """`forms files` commands (form-filling file storage).
 
-upload / download move raw bytes (binary payloads), so they are CLI/SDK-only; verify and delete
-also ship as MCP tools (``files_verify`` / ``files_delete``).
+upload / download move raw bytes; the upload of a local file is CLI/SDK-only, while download,
+verify and delete also ship as MCP tools (``files_download``, ``files_verify``, ``files_delete``).
 """
 
 import itertools
@@ -81,7 +81,7 @@ def download(
     *,
     forms: FormsClient,
 ) -> BinaryResult:
-    """Download a stored file's raw bytes to --output (or stdout). Binary is CLI/SDK-only."""
+    """Download a stored file's raw bytes to --output (or stdout)."""
     data = forms.files.download(path, download=disposition, file_hash=file_hash)
     return BinaryResult(data, output)
 

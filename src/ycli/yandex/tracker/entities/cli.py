@@ -815,7 +815,7 @@ def attachments_download(
     *,
     tracker: TrackerClient,
 ) -> BinaryResult:
-    """Download an attachment's raw bytes to --output (or stdout). Binary is CLI/SDK-only."""
+    """Download an attachment's raw bytes to --output (or stdout)."""
     return BinaryResult(tracker.entities.attachments_download(file_id, filename), output)
 
 

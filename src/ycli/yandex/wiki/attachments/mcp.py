@@ -1,7 +1,8 @@
-"""Wiki /pages/{id}/attachments FastMCP tools (list/get reads + attach/upload/delete writes).
+"""Wiki /pages/{id}/attachments FastMCP tools: reads, downloads, and attach/upload/delete writes.
 
-Binary *downloads and previews* stay CLI/SDK-only (base64 blobs are not an agent payload); the
-upload direction is exposed — an agent supplies small file bytes as base64 in the request.
+A download or a preview hands the file over as a file (an image as an image), which a client
+that takes files from tools saves where the agent opens it. An upload takes small file bytes as
+base64 in the request.
 """
 
 from typing import Annotated
@@ -19,9 +20,13 @@ from ycli.yandex.wiki.dependencies import (
     RO,
     WRITE,
     All,
+    FileResult,
     Next,
     PageID,
+    Part,
     app_config,
+    file_result,
+    for_part,
     new_server,
     wiki_client,
 )
@@ -46,8 +51,8 @@ def list_(
 ) -> Listed[AttachedFile]:
     """Attachments (name, size, mime type) on a page id, auto-paginated (drains ``next_cursor``).
 
-    Capped at the configured item cap unless ``limit`` is given. This is the list surface;
-    downloading an attachment's bytes is CLI/SDK-only (binary blobs are not an MCP payload).
+    Capped at the configured item cap unless ``limit`` is given. Each item's ``id`` is what
+    ``attachments_download`` takes to hand the file itself over.
     """
     cap = config.http.tool_cap(limit, all_=all)
     return client.attachments.list(
@@ -72,9 +77,85 @@ def get(
 
     Name, size, MIME type, download URL, whether a preview exists and the virus-check status.
     Yandex does not document this operation (it is in the live OpenAPI only) and may change it.
-    Fetching the bytes (``download``, ``preview``) is CLI/SDK-only.
+    ``attachments_download`` hands the file itself over, ``attachments_previews_download`` its
+    preview.
     """
     return client.attachments.get(page_id=page_id, file_id=file_id)
+
+
+@mcp.tool(
+    name="attachments_download",
+    annotations={**RO, "title": "Download Wiki attachment"},
+)
+def download(
+    page_id: Annotated[int, Field(description="Numeric id of the page the file is attached to.")],
+    file_id: Annotated[int, Field(description="Numeric id of the attachment.")],
+    part: Part = None,
+    client: WikiClient = Depends(wiki_client),
+    config: AppConfig = Depends(app_config),
+) -> FileResult:
+    """An attachment of a Wiki page, handed over as a file (an image as an image).
+
+    A client that takes files from tools saves it where you can open it (Claude Code and Cowork do);
+    a line before it names the file, its type and size. A file bigger than one answer carries
+    (``YCLI__HTTP__MAX_TOOL_FILE_BYTES``) comes in parts: the answer to part 1 says how many,
+    ``part`` asks for each of the others, and you join them in order.
+    """
+    limit = config.http.max_tool_file_bytes
+    data = for_part(client, part, limit).attachments.download(page_id=page_id, file_id=file_id)
+    return file_result(data, limit=limit, part=part)
+
+
+@mcp.tool(
+    name="attachments_download_by_url",
+    annotations={**RO, "title": "Download Wiki attachment by URL"},
+)
+def download_by_url(
+    url: Annotated[
+        str,
+        Field(
+            description="Page-slug URL: ``<slug>/.files/<filename>``, an attachment's "
+            "``download_url``, or the ``url`` of a ``pages_search`` hit of type ``file``."
+        ),
+    ],
+    part: Part = None,
+    client: WikiClient = Depends(wiki_client),
+    config: AppConfig = Depends(app_config),
+) -> FileResult:
+    """The file a page-slug URL names, handed over as a file (an image as an image).
+
+    The ``.files/`` links in a page's content name its attachments so, without their ids, and the
+    ``url`` of a search hit of type ``file`` goes here as it is. A client that takes files from
+    tools saves it where you can open it (Claude Code and Cowork do). A file bigger than one answer
+    carries (``YCLI__HTTP__MAX_TOOL_FILE_BYTES``) comes in parts: the answer to part 1 says how
+    many, ``part`` asks for each of the others, and you join them in order.
+    """
+    limit = config.http.max_tool_file_bytes
+    data = for_part(client, part, limit).attachments.download_by_url(url=url)
+    return file_result(data, limit=limit, part=part)
+
+
+@mcp.tool(
+    name="attachments_previews_download",
+    annotations={**RO, "title": "Download Wiki attachment preview"},
+)
+def previews_download(
+    page_id: Annotated[int, Field(description="Numeric id of the page the file is attached to.")],
+    file_id: Annotated[int, Field(description="Numeric id of the attachment.")],
+    part: Part = None,
+    client: WikiClient = Depends(wiki_client),
+    config: AppConfig = Depends(app_config),
+) -> FileResult:
+    """The preview image of an attachment, as an image to look at; undocumented API.
+
+    Only an attachment with ``has_preview: true`` (``attachments_get``) has one. For any other
+    the API sends a placeholder that is not an image, handed over as a file of unknown type.
+    """
+    limit = config.http.max_tool_file_bytes
+    data = for_part(client, part, limit).attachments.previews_download(
+        page_id=page_id, file_id=file_id
+    )
+    return file_result(data, limit=limit, part=part)
 
 
 @mcp.tool(

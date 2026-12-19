@@ -39,7 +39,10 @@ CASES = [
         "tracker.attachments.download",
         args=("JUNE-3", "4159", "report.pdf"),
         cli=["tracker", "attachments", "download", "JUNE-3", "4159", "report.pdf"],
-        mcp=None,
+        mcp=(
+            "tracker_attachments_download",
+            {"issue_key": "JUNE-3", "file_id": "4159", "filename": "report.pdf"},
+        ),
         exchanges=[
             (
                 Sent("GET", "issues/JUNE-3/attachments/4159/report.pdf"),
@@ -51,7 +54,7 @@ CASES = [
         "tracker.attachments.thumbnails_download",
         args=("JUNE-4", "4160"),
         cli=["tracker", "attachments", "thumbnails-download", "JUNE-4", "4160"],
-        mcp=None,
+        mcp=("tracker_attachments_thumbnails_download", {"issue_key": "JUNE-4", "file_id": "4160"}),
         exchanges=[
             (Sent("GET", "issues/JUNE-4/thumbnails/4160"), Reply(content=b"\x89PNGthumb")),
         ],

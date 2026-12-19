@@ -7,7 +7,7 @@ generated: true
 
 # Forms MCP tools
 
-79 tools.
+82 tools.
 
 ## `forms_me_get`
 
@@ -659,14 +659,32 @@ The columns the cells of a response stand in; one response is read to learn them
 Start an async export of a form's answers (csv/xlsx); returns the operation to poll.
 
 An empty ``body`` exports every answer as ``xlsx``. Poll the returned ``id`` with
-``operations_get`` until the status is terminal; download the finished file with the
-``forms answers export --wait`` CLI command (binary payload — not exposed over MCP).
+``operations_get`` until the status is terminal; ``answers_export_download`` then hands the
+finished file over.
 
 | Parameter | Type | Required | Description |
 |---|---|:---:|---|
 | `survey_id` | string | yes | Form id (24-char hex), from ``surveys_list``. |
 | `body` | object | yes | Typed request body for ``POST /v1/surveys/{id}/answers/export`` (start an async export). Every field is optional — the API defaults ``format`` to ``xlsx`` and ``upload`` to ``default``. Unset (``None``) fields are dropped before the request is sent, so a bare ``AnswerExport()`` exports every answer of the form in ``xlsx``. |
 | `dry_run` | boolean |  | Send nothing: answer `{dry_run: true, request}`, the first write the tool would make (null: none). |
+
+## `forms_answers_export_download`
+
+*Download Forms answers export* · read-only
+
+The file of a finished answers export (csv/xlsx), handed over as a file.
+
+Start it with ``answers_export`` and poll its ``id`` with ``operations_get`` until the status is
+terminal. A client that takes files from tools saves it where you can open it (Claude Code and
+Cowork do). A file bigger than one answer carries (``YCLI__HTTP__MAX_TOOL_FILE_BYTES``) comes in
+parts: the answer to part 1 says how many, ``part`` asks for each of the others, and you join
+them in order.
+
+| Parameter | Type | Required | Description |
+|---|---|:---:|---|
+| `survey_id` | string | yes | Form id (24-char hex), from ``surveys_list``. |
+| `task_id` | string | yes | Id of the export operation, as ``answers_export`` returned it. |
+| `part` | integer or null |  | Which part of a file bigger than one answer carries (YCLI__HTTP__MAX_TOOL_FILE_BYTES) to hand over, from 1; omitted means 1. The answer to part 1 says how many parts there are. |
 
 ## `forms_answers_integrations_list`
 
@@ -714,7 +732,7 @@ Every personal-link key set on a form, as a flat array.
 
 A key set is a batch of single-use keys that become personal form-filling links; each item's
 integer ``id`` is what you pass to ``keysets_get``. Use ``surveys_list`` to find the
-``survey_id`` first. Downloading the actual keys is a binary payload — CLI/SDK-only.
+``survey_id`` first. ``keysets_download`` hands the actual keys over as a file.
 
 | Parameter | Type | Required | Description |
 |---|---|:---:|---|
@@ -726,13 +744,29 @@ integer ``id`` is what you pass to ``keysets_get``. Use ``surveys_list`` to find
 
 One key set's settings and usage (``total`` keys, ``used`` count, ``is_enabled``).
 
-Look up ``keyset_id`` via ``keysets_list``. To download the actual keys use the
-``forms keysets download`` CLI command (binary payload — not exposed over MCP).
+Look up ``keyset_id`` via ``keysets_list``; ``keysets_download`` hands the actual keys over.
 
 | Parameter | Type | Required | Description |
 |---|---|:---:|---|
 | `survey_id` | string | yes | Form id (24-char hex) the key set belongs to. |
 | `keyset_id` | integer | yes | Key set id (integer) from ``keysets_list``. |
+
+## `forms_keysets_download`
+
+*Download Forms key set* · read-only
+
+The keys of a key set, handed over as a file.
+
+A client that takes files from tools saves it where you can open it (Claude Code and Cowork do);
+a line before it names the file, its type and size. A file bigger than one answer carries
+(``YCLI__HTTP__MAX_TOOL_FILE_BYTES``) comes in parts: the answer to part 1 says how many,
+``part`` asks for each of the others, and you join them in order.
+
+| Parameter | Type | Required | Description |
+|---|---|:---:|---|
+| `survey_id` | string | yes | Form id (24-char hex) the key set belongs to. |
+| `keyset_id` | integer | yes | Key set id (integer) from ``keysets_list``. |
+| `part` | integer or null |  | Which part of a file bigger than one answer carries (YCLI__HTTP__MAX_TOOL_FILE_BYTES) to hand over, from 1; omitted means 1. The answer to part 1 says how many parts there are. |
 
 ## `forms_keysets_create`
 
@@ -741,8 +775,7 @@ Look up ``keyset_id`` via ``keysets_list``. To download the actual keys use the
 Create a batch of single-use personal-link keys on a form; returns the created ``Keyset``.
 
 The API rejects a body without ``is_enabled``, so set it explicitly alongside ``name`` and
-``total``. Download the generated keys via the ``forms keysets download`` CLI command
-(binary payload — not exposed over MCP).
+``total``. ``keysets_download`` hands the generated keys over as a file.
 
 | Parameter | Type | Required | Description |
 |---|---|:---:|---|
@@ -890,13 +923,31 @@ Read each with ``notifications_get``.
 Check the upload/scan status and download access of already-uploaded form-filling files.
 
 A read done via POST — nothing is mutated. Each returned item's ``check_status`` is one of
-``check``, ``ready``, ``infected``, ``error``, ``deleted``. Uploading and downloading the
-files themselves are binary payloads — CLI/SDK-only.
+``check``, ``ready``, ``infected``, ``error``, ``deleted``. ``files_download`` hands a file
+itself over; uploading one is CLI/SDK-only.
 
 | Parameter | Type | Required | Description |
 |---|---|:---:|---|
 | `survey_id` | string | yes | Form id (24-char hex) the files belong to. |
 | `files` | array of object | yes | File references to check — each a ``{path, url}`` from an upload. |
+
+## `forms_files_download`
+
+*Download Forms file* · read-only
+
+A file stored with a form's answers, handed over as a file (an image as an image).
+
+A client that takes files from tools saves it where you can open it (Claude Code and Cowork do);
+a line before it names the file, its type and size. A file bigger than one answer carries
+(``YCLI__HTTP__MAX_TOOL_FILE_BYTES``) comes in parts: the answer to part 1 says how many,
+``part`` asks for each of the others, and you join them in order.
+
+| Parameter | Type | Required | Description |
+|---|---|:---:|---|
+| `path` | string | yes | File download path (from the upload response). |
+| `download` | boolean or null |  | Ask the API for a ``Content-Disposition`` filename. |
+| `file_hash` | string or null |  | Access hash from the upload response, for an anonymous download. |
+| `part` | integer or null |  | Which part of a file bigger than one answer carries (YCLI__HTTP__MAX_TOOL_FILE_BYTES) to hand over, from 1; omitted means 1. The answer to part 1 says how many parts there are. |
 
 ## `forms_files_delete`
 

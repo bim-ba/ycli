@@ -42,7 +42,7 @@ X-Org-Id: $YANDEX_ID_ORGANIZATION_ID
 | Surface | What it covers |
 |---------|----------------|
 | **CLI** — `uv run ycli wiki <group> <cmd>` | Everything: `pages get\|create\|update\|append\|clone\|move\|delete\|descendants-list\|revisions-list\|backlinks-list\|search`, `access`, `comments`, `grids`, `attachments` (incl. binary download and preview), `uploadsessions`, `recovery`, `operations` |
-| **MCP tools** (reads and writes) | Named `wiki_<resource>_<action>` — reads like `wiki_pages_get`, `wiki_pages_get_meta`, `wiki_pages_descendants_list`, `wiki_pages_search`, `wiki_comments_list`, `wiki_attachments_list`, `wiki_pages_revisions_list`, `wiki_pages_backlinks_list`, plus write tools for pages create/update/append/clone/move/delete, page access, comments, grids CRUD, attachment upload (base64) and delete. Writes carry honest annotations (`readOnlyHint=False`, explicit `destructiveHint`); `ycli mcp start --read-only` hides them. Binary **downloads and previews** stay CLI/SDK-only. |
+| **MCP tools** (reads and writes) | Named `wiki_<resource>_<action>` — reads like `wiki_pages_get`, `wiki_pages_get_meta`, `wiki_pages_descendants_list`, `wiki_pages_search`, `wiki_comments_list`, `wiki_attachments_list`, `wiki_pages_revisions_list`, `wiki_pages_backlinks_list`, plus write tools for pages create/update/append/clone/move/delete, page access, comments, grids CRUD, attachment upload (base64) and delete. Writes carry honest annotations (`readOnlyHint=False`, explicit `destructiveHint`); `ycli mcp start --read-only` hides them. Downloads and previews (`wiki_attachments_download`, `wiki_attachments_download_by_url`, `wiki_attachments_previews_download`) hand the file over as a file, which a client that takes files from tools (Claude Code, Cowork) saves where you can open it. |
 | **Python SDK** | `from ycli.yandex.wiki.client import WikiClient` → `WikiClient(oauth_token=…, organization_id=…)` exposes `.pages`, `.search`, `.access`, `.comments`, `.grids`, `.attachments`, `.uploadsessions`, `.resources`, `.recovery`, `.operations` — full read/write parity with the CLI. |
 
 **Prefer the CLI / MCP tools over raw `http` calls** — they encode the API quirks (header name, `slug=` query form, POST-not-PATCH, `fields=` rules) correctly.
@@ -65,6 +65,8 @@ Every read is available both as a CLI command and as an MCP tool (annotated `rea
 | A page's saved revisions, newest first ¹ | `uv run ycli wiki pages revisions-list <page_id> [--ids 1,2] [--limit N \| --all]` | `wiki_pages_revisions_list` |
 | Pages that link to a page ¹ | `uv run ycli wiki pages backlinks-list <page_id> [--for-cluster] [--limit N \| --all]` | `wiki_pages_backlinks_list` |
 | One attachment's metadata ¹ | `uv run ycli wiki attachments get <page_id> <file_id>` | `wiki_attachments_get` |
+| An attachment's file (MCP hands it over as a file) | `uv run ycli wiki attachments download <page_id> <file_id> --output <path>` | `wiki_attachments_download` |
+| The file behind a `.files/` link of page content | `uv run ycli wiki attachments download-by-url <slug>/.files/<name> --output <path>` | `wiki_attachments_download_by_url` |
 | Is a grid column slug free? ¹ | `uv run ycli wiki grids columns suggest <grid_id> (--title T \| --slug S)` | `wiki_grids_columns_suggest` |
 | Who may open a page, and its personal accesses | `uv run ycli wiki pages get-by-id <page_id> --fields access_policy,access_lists,owner` | `wiki_pages_get_by_id` |
 | Comments on a page | **2-step** (see below) | `wiki_comments_list` |
@@ -105,6 +107,8 @@ uv run ycli wiki attachments list <page_id>
 ```
 
 ### Search
+
+**Search reads inside attachments too.** `--type file` (MCP: `filters: {"type": "file"}`) searches the text of PDF, DOCX and XLSX attachments, to their last line. Each hit's `content` is a snippet around the match (about 220 characters for PDF and DOCX; an XLSX snippet is the start of the sheet), and its `url` goes as it is to `attachments download-by-url` (MCP: `wiki_attachments_download_by_url`), which gets the whole file. Checked live on 2026-12-18.
 
 `wiki pages search` runs the Wiki's full-text search and prints one page of hits (`slug`, `title`, `content` snippet, `type`, `modified_at`). Read a hit with `pages get <slug>`.
 
@@ -172,7 +176,7 @@ Confirm the published body starts at the `# H1`, not at `---` (which would mean 
 | Grids (dynamic tables) | `uv run ycli wiki grids create\|update\|clone\|delete`, `grids columns create\|move\|delete\|update ¹`, `grids rows create\|move\|delete\|update ¹`, `grids cells update` | `wiki_grids_*` (full CRUD) |
 | Attachments | `uv run ycli wiki attachments upload <page_id> <file>` (single call) or the `uploadsessions create → parts-upload → finish → attachments attach` pipeline; `attachments delete` | `wiki_attachments_upload` (base64), `wiki_uploadsessions_*`, `wiki_attachments_attach`, `wiki_attachments_delete` |
 
-Attachment/keyset-style **downloads** (`attachments download`, `download-by-url`, `previews-download ¹`) are CLI/SDK-only — MCP excludes raw binary payloads (uploads are the exception: the wiki MCP upload tools take base64 input).
+**Downloads** are on both surfaces: the CLI writes the bytes to `--output` or stdout (`attachments download`, `download-by-url`, `previews-download ¹`), and the MCP tools of the same names hand the file over as a file, an image as an image, in answers of up to `YCLI__HTTP__MAX_TOOL_FILE_BYTES` (12 MB by default). A bigger file comes in parts: the first answer says how many, `part` asks for each of the others, and you join the saved parts in order (`cat`) before opening the file. Uploads take base64 on MCP.
 
 **Every grid write takes `--revision`** (read it from `grids get` first; each write bumps it). It is the revision the edit is based on, not a lock: the API answers 409 `CELL_UPDATE_CONFLICT` only for a cell changed after that revision, and accepts a stale one for a new title, added columns, and added or removed rows (checked live on 2026-10-04). Re-read the grid before a write that must not run over someone else's.
 

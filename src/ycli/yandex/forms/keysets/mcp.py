@@ -1,7 +1,7 @@
 """Forms /surveys/{id}/keysets FastMCP tools (reads + writes, honest hints).
 
-List/get/create/update/delete are all exposed; ``download`` (the actual keys) is a binary
-payload and stays CLI/SDK-only.
+List/get/create/update/delete are all exposed; ``download`` hands the actual keys over as a
+file.
 """
 
 from typing import Annotated
@@ -9,12 +9,18 @@ from typing import Annotated
 from fastmcp.dependencies import Depends
 from pydantic import Field
 
+from ycli.settings import AppConfig
 from ycli.yandex.forms.client import FormsClient
 from ycli.yandex.forms.dependencies import (
     DESTRUCTIVE,
     RO,
     WRITE,
     WRITE_IDEMPOTENT,
+    FileResult,
+    Part,
+    app_config,
+    file_result,
+    for_part,
     forms_client,
     new_server,
 )
@@ -35,7 +41,7 @@ def list_(
 
     A key set is a batch of single-use keys that become personal form-filling links; each item's
     integer ``id`` is what you pass to ``keysets_get``. Use ``surveys_list`` to find the
-    ``survey_id`` first. Downloading the actual keys is a binary payload — CLI/SDK-only.
+    ``survey_id`` first. ``keysets_download`` hands the actual keys over as a file.
     """
     return client.keysets.list(survey_id)
 
@@ -48,10 +54,29 @@ def get(
 ) -> Keyset:
     """One key set's settings and usage (``total`` keys, ``used`` count, ``is_enabled``).
 
-    Look up ``keyset_id`` via ``keysets_list``. To download the actual keys use the
-    ``forms keysets download`` CLI command (binary payload — not exposed over MCP).
+    Look up ``keyset_id`` via ``keysets_list``; ``keysets_download`` hands the actual keys over.
     """
     return client.keysets.get(survey_id, keyset_id)
+
+
+@mcp.tool(name="keysets_download", annotations={**RO, "title": "Download Forms key set"})
+def download(
+    survey_id: Annotated[str, Field(description="Form id (24-char hex) the key set belongs to.")],
+    keyset_id: Annotated[int, Field(description="Key set id (integer) from ``keysets_list``.")],
+    part: Part = None,
+    client: FormsClient = Depends(forms_client),
+    config: AppConfig = Depends(app_config),
+) -> FileResult:
+    """The keys of a key set, handed over as a file.
+
+    A client that takes files from tools saves it where you can open it (Claude Code and Cowork do);
+    a line before it names the file, its type and size. A file bigger than one answer carries
+    (``YCLI__HTTP__MAX_TOOL_FILE_BYTES``) comes in parts: the answer to part 1 says how many,
+    ``part`` asks for each of the others, and you join them in order.
+    """
+    limit = config.http.max_tool_file_bytes
+    data = for_part(client, part, limit).keysets.download(survey_id, keyset_id)
+    return file_result(data, limit=limit, part=part)
 
 
 @mcp.tool(name="keysets_create", annotations={**WRITE, "title": "Create Forms key set"})
@@ -66,8 +91,7 @@ def create(
     """Create a batch of single-use personal-link keys on a form; returns the created ``Keyset``.
 
     The API rejects a body without ``is_enabled``, so set it explicitly alongside ``name`` and
-    ``total``. Download the generated keys via the ``forms keysets download`` CLI command
-    (binary payload — not exposed over MCP).
+    ``total``. ``keysets_download`` hands the generated keys over as a file.
     """
     return client.keysets.create(survey_id, body)
 

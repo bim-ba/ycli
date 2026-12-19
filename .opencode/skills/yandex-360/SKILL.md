@@ -80,8 +80,9 @@ Registering the MCP server with a client (e.g. Claude Code `.mcp.json`):
 > `destructiveHint` (`true` on delete/clear/abort-class tools) and `idempotentHint` on
 > PATCH-style edits. Treat `destructiveHint=true` tools with care — prefer confirming
 > with the user before calling them. For cautious deployments, `ycli mcp start
-> --read-only` hides every write tool. Binary **downloads** (attachments, exports,
-> keyset files) are CLI/SDK-only — MCP excludes raw-bytes output.
+> --read-only` hides every write tool. A **download** (an attachment, an export, a key
+> set) hands the file over as a file, which a client that takes files from tools (Claude
+> Code, Cowork) saves where you can open it.
 
 ## 4. Route to a domain skill
 
@@ -132,8 +133,10 @@ semantics, a service ycli does not wrap yet), read the official docs directly, a
   and nothing else but `limit` (the token carries its listing; an argument that differs from
   it is refused by name). `all=true` returns everything at once and can overflow the context.
   On the CLI the same three are `--limit`, `--all` and `--next`.
-- **Binary payloads stay on the CLI/SDK** — attachment/export/keyset downloads are not
-  MCP tools; fetch them with `ycli … download` commands.
+- **Downloads hand over files** — an attachment/export/keyset download tool answers the file
+  itself (an image as an image). A file bigger than `YCLI__HTTP__MAX_TOOL_FILE_BYTES` comes in
+  parts: the first answer says how many, `part` asks for each of the others, and the agent joins
+  them in order.
 - **One token, three services** — the same OAuth token works for Tracker, Wiki, and Forms
   provided it carries the needed scopes (Forms needs `forms:read` / `forms:write`; MCP
   writes need the write scopes too).

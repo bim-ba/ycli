@@ -7,7 +7,7 @@ generated: true
 
 # Tracker MCP tools
 
-187 tools.
+190 tools.
 
 ## `tracker_me_get`
 
@@ -1573,10 +1573,8 @@ it for optimistic locking and answers 428 without one. Returns the updated sprin
 
 Files attached to a Tracker issue — name, size, MIME type, uploader, download URLs.
 
-Returns metadata only (an ``ItemList[Attachment]``); use it to discover a file's id and name.
-Downloading the file's or thumbnail's raw bytes is CLI/SDK-only — run
-``ycli tracker attachments download <ISSUE> <FILE_ID> <FILENAME>`` — because binary blobs
-are not an MCP payload.
+Returns metadata only (an ``ItemList[Attachment]``); use it to discover a file's id and name,
+which ``attachments_download`` takes to hand the file itself over.
 
 | Parameter | Type | Required | Description |
 |---|---|:---:|---|
@@ -1588,12 +1586,44 @@ are not an MCP payload.
 
 One attachment's metadata (name, size, MIME type, uploader, download URL).
 
-Downloading the bytes is CLI/SDK-only: ``ycli tracker attachments download``.
+``attachments_download`` hands the file itself over.
 
 | Parameter | Type | Required | Description |
 |---|---|:---:|---|
 | `issue_key` | string | yes | Issue key or id, e.g. ``JUNE-2``. |
 | `file_id` | string | yes | Attachment file id, from ``attachments_list``. |
+
+## `tracker_attachments_download`
+
+*Download Tracker issue attachment* · read-only
+
+An attachment of a Tracker issue, handed over as a file (an image as an image).
+
+A client that takes files from tools saves it where you can open it (Claude Code and Cowork do);
+a line before it names the file, its type and size. A file bigger than one answer carries
+(``YCLI__HTTP__MAX_TOOL_FILE_BYTES``) comes in parts: the answer to part 1 says how many,
+``part`` asks for each of the others, and you join them in order.
+
+| Parameter | Type | Required | Description |
+|---|---|:---:|---|
+| `issue_key` | string | yes | Issue key or id, e.g. ``JUNE-2``. |
+| `file_id` | string | yes | Attachment file id, from ``attachments_list``. |
+| `filename` | string | yes | Attachment file name, from ``attachments_list``. |
+| `part` | integer or null |  | Which part of a file bigger than one answer carries (YCLI__HTTP__MAX_TOOL_FILE_BYTES) to hand over, from 1; omitted means 1. The answer to part 1 says how many parts there are. |
+
+## `tracker_attachments_thumbnails_download`
+
+*Download Tracker attachment thumbnail* · read-only
+
+The preview thumbnail of an image attached to a Tracker issue, as an image to look at.
+
+Only a graphic file has a thumbnail; ``attachments_download`` hands over the file itself.
+
+| Parameter | Type | Required | Description |
+|---|---|:---:|---|
+| `issue_key` | string | yes | Issue key or id, e.g. ``JUNE-2``. |
+| `file_id` | string | yes | Attachment file id, from ``attachments_list``. |
+| `part` | integer or null |  | Which part of a file bigger than one answer carries (YCLI__HTTP__MAX_TOOL_FILE_BYTES) to hand over, from 1; omitted means 1. The answer to part 1 says how many parts there are. |
 
 ## `tracker_attachments_delete`
 
@@ -2102,9 +2132,8 @@ An entity's links to other entities — the link type and the linked entity's su
 
 Files attached to an entity — name, size, MIME type, uploader and download URL.
 
-Returns metadata only. Downloading the raw bytes is CLI/SDK-only — run
-``ycli tracker entities attachments download <FILE_ID> <FILENAME>`` — because binary blobs
-are not an MCP payload.
+Returns metadata only: the ``id`` and ``name`` that ``entities_attachments_download`` takes
+to hand the file itself over.
 
 | Parameter | Type | Required | Description |
 |---|---|:---:|---|
@@ -2117,13 +2146,31 @@ are not an MCP payload.
 
 One attachment's metadata (name, size, MIME type, download URL).
 
-Downloading the raw bytes is CLI/SDK-only (``tracker entities attachments download``).
+``entities_attachments_download`` hands the file itself over.
 
 | Parameter | Type | Required | Description |
 |---|---|:---:|---|
 | `entity_type` | string | yes | Entity type: ``project``, ``portfolio`` or ``goal``. |
 | `entity_id` | string | yes | Entity id (or shortId). |
 | `file_id` | string | yes | Attachment file id. |
+
+## `tracker_entities_attachments_download`
+
+*Download Tracker entity attachment* · read-only
+
+An attachment of an entity, handed over as a file (an image as an image).
+
+``file_id`` and ``filename`` are the ``id`` and ``name`` from ``entities_attachments_list``. A
+client that takes files from tools saves it where you can open it (Claude Code and Cowork do); a
+line before it names the file, its type and size. A file bigger than one answer carries
+(``YCLI__HTTP__MAX_TOOL_FILE_BYTES``) comes in parts: the answer to part 1 says how many,
+``part`` asks for each of the others, and you join them in order.
+
+| Parameter | Type | Required | Description |
+|---|---|:---:|---|
+| `file_id` | string | yes | Attachment file id. |
+| `filename` | string | yes | Attachment file name. |
+| `part` | integer or null |  | Which part of a file bigger than one answer carries (YCLI__HTTP__MAX_TOOL_FILE_BYTES) to hand over, from 1; omitted means 1. The answer to part 1 says how many parts there are. |
 
 ## `tracker_entities_bulk_get`
 

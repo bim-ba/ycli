@@ -117,6 +117,7 @@ class DomainClient(ABC):
         timeout_seconds: float | None = None,
         retries: int | None = None,
         dry_run: bool | None = None,
+        byte_range: tuple[int, int] | None = None,
     ) -> Self:
         """This client with other options, for the calls made through what is returned.
 
@@ -129,6 +130,11 @@ class DomainClient(ABC):
             dry_run: Whether a write is stopped and raised as
                 :class:`~ycli.yandex.core.guard.RequestPlanned` in place of being sent
                 (:meth:`plan` returns it as a value); ``None`` keeps what this client does.
+            byte_range: The bytes a download asks for, ``(first, last)`` counted from 0 and both
+                included (an HTTP ``Range``); other calls are sent as they are. A server that
+                does not take a range sends the whole file, a range that nothing in the file
+                satisfies (``416``) is asked again whole, and the
+                :class:`~ycli.yandex.core.endpoint.Download` says which bytes came.
 
         Returns:
             The client to make those calls through.
@@ -140,7 +146,10 @@ class DomainClient(ABC):
         """
         view = copy.copy(self)
         view._session = self._session.with_options(
-            timeout_seconds=timeout_seconds, retries=retries, dry_run=dry_run
+            timeout_seconds=timeout_seconds,
+            retries=retries,
+            dry_run=dry_run,
+            byte_range=byte_range,
         )
         view._wire(view._session)
         view._owns_session = False

@@ -1,10 +1,9 @@
 """Tracker Entities FastMCP tools (projects / portfolios / goals) — reads + writes.
 
 Mirrors the SDK with honest ARCH-3 annotations: entity CRUD, comments, checklists, links,
-attachments, permissions and bulk change. Only the binary attachment download stays CLI/SDK-only
-(a base64 blob is not a useful MCP payload) — its ``…_list`` / ``…_get`` metadata siblings are
-the MCP entry points; attaching also needs a ``temp_file_id`` from the (unwrapped) upload
-endpoint.
+attachments, permissions and bulk change. An attachment's download hands the file over as a file
+(an image as an image), which a client that takes files from tools saves where the agent opens
+it; attaching needs a ``temp_file_id`` from ``attachments_upload_temp``.
 """
 
 from typing import Annotated
@@ -25,11 +24,15 @@ from ycli.yandex.tracker.dependencies import (
     AddToFollowers,
     All,
     Expand,
+    FileResult,
     Next,
     Notify,
     NotifyAuthor,
+    Part,
     ReplyFields,
     app_config,
+    file_result,
+    for_part,
     new_server,
     tracker_client,
 )
@@ -251,9 +254,8 @@ def attachments_list(
 ) -> ItemList[Attachment]:
     """Files attached to an entity — name, size, MIME type, uploader and download URL.
 
-    Returns metadata only. Downloading the raw bytes is CLI/SDK-only — run
-    ``ycli tracker entities attachments download <FILE_ID> <FILENAME>`` — because binary blobs
-    are not an MCP payload.
+    Returns metadata only: the ``id`` and ``name`` that ``entities_attachments_download`` takes
+    to hand the file itself over.
     """
     return client.entities.attachments_list(entity_type, entity_id)
 
@@ -270,9 +272,33 @@ def attachments_get(
 ) -> Attachment:
     """One attachment's metadata (name, size, MIME type, download URL).
 
-    Downloading the raw bytes is CLI/SDK-only (``tracker entities attachments download``).
+    ``entities_attachments_download`` hands the file itself over.
     """
     return client.entities.attachments_get(entity_type, entity_id, file_id)
+
+
+@mcp.tool(
+    name="entities_attachments_download",
+    annotations={**RO, "title": "Download Tracker entity attachment"},
+)
+def attachments_download(
+    file_id: Annotated[str, Field(description="Attachment file id.")],
+    filename: Annotated[str, Field(description="Attachment file name.")],
+    part: Part = None,
+    client: TrackerClient = Depends(tracker_client),
+    config: AppConfig = Depends(app_config),
+) -> FileResult:
+    """An attachment of an entity, handed over as a file (an image as an image).
+
+    ``file_id`` and ``filename`` are the ``id`` and ``name`` from ``entities_attachments_list``. A
+    client that takes files from tools saves it where you can open it (Claude Code and Cowork do); a
+    line before it names the file, its type and size. A file bigger than one answer carries
+    (``YCLI__HTTP__MAX_TOOL_FILE_BYTES``) comes in parts: the answer to part 1 says how many,
+    ``part`` asks for each of the others, and you join them in order.
+    """
+    limit = config.http.max_tool_file_bytes
+    data = for_part(client, part, limit).entities.attachments_download(file_id, filename)
+    return file_result(data, limit=limit, name=filename, part=part)
 
 
 @mcp.tool(

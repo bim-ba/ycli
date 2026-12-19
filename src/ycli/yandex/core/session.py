@@ -199,7 +199,12 @@ def _timed(request: httpx2.Request, timeout_seconds: float | None) -> None:
 
 
 def _with_options[S: (SyncSession, AsyncSession)](
-    session: S, *, timeout_seconds: float | None, retries: int | None, dry_run: bool | None
+    session: S,
+    *,
+    timeout_seconds: float | None,
+    retries: int | None,
+    dry_run: bool | None,
+    byte_range: tuple[int, int] | None = None,
 ) -> S:
     """A copy of ``session`` over the same client, with the options that were given."""
     # Here and not above: the guard masks a URL with this module's `shown`, so it imports it.
@@ -216,7 +221,31 @@ def _with_options[S: (SyncSession, AsyncSession)](
     )
     if dry_run is not None:
         other._guard = replace(session._guard or Guard(), dry_run=dry_run)
+    if byte_range is not None:
+        first, last = byte_range
+        if not 0 <= first <= last:
+            raise ValueError(f"byte_range must count from 0 up: (first, last), not {byte_range}")
+        other._byte_range = byte_range
     return other
+
+
+# The answer to a range that nothing in the file satisfies: an empty file, a part past its end.
+_UNSATISFIABLE = 416
+
+
+def _asks_a_range(endpoint: Endpoint, byte_range: tuple[int, int] | None) -> bool:
+    """Whether a call of ``endpoint`` asks for ``byte_range`` of a file: only a download does."""
+    return byte_range is not None and endpoint.response_type is bytes
+
+
+def _ranged(
+    request: httpx2.Request, endpoint: Endpoint, byte_range: tuple[int, int] | None
+) -> httpx2.Request:
+    """``request`` asking only for ``byte_range`` of the file, when it downloads one."""
+    if byte_range is not None and _asks_a_range(endpoint, byte_range):
+        first, last = byte_range
+        request.headers["Range"] = f"bytes={first}-{last}"
+    return request
 
 
 def _first_page(paged: Paged, client: httpx2.Client | httpx2.AsyncClient) -> httpx2.Request:
@@ -247,6 +276,8 @@ class SyncSession:
         self._guard = guard
         #: The timeout of each request where it is not the client's own (:meth:`with_options`).
         self._timeout_seconds: float | None = None
+        #: The bytes a download asks for (``with_options(byte_range=...)``); ``None``: all.
+        self._byte_range: tuple[int, int] | None = None
 
     def _send(
         self, request: httpx2.Request, *, idempotent: bool, follow_redirects: bool = True
@@ -275,15 +306,28 @@ class SyncSession:
         raise AssertionError("stamina returns or raises inside the loop")  # pragma: no cover
 
     def send[T](self, endpoint: Endpoint[T]) -> T:
-        """Call ``endpoint`` once and return its parsed response."""
-        request = endpoint.request(self._client)
+        """Call ``endpoint`` once and return its parsed response.
+
+        A download asked for a range that nothing in the file satisfies (``416``: an empty
+        file, a part past its end) is asked again for the whole file.
+        """
+        try:
+            response = self._exchange(endpoint, self._byte_range)
+        except YandexError as refused:
+            if refused.status != _UNSATISFIABLE or not _asks_a_range(endpoint, self._byte_range):
+                raise
+            response = self._exchange(endpoint, None)
+        return endpoint.parse(response)
+
+    def _exchange(self, endpoint: Endpoint, byte_range: tuple[int, int] | None) -> httpx2.Response:
+        """Send ``endpoint`` once, asking for ``byte_range`` of its file if it is a download."""
+        request = _ranged(endpoint.request(self._client), endpoint, byte_range)
         request = _announce(self._before_send, self._guard, endpoint, request)
-        response = self._send(
+        return self._send(
             request,
             idempotent=endpoint.idempotent,
             follow_redirects=endpoint.follow_redirects,
         )
-        return endpoint.parse(response)
 
     def iterate[P, I](
         self,
@@ -341,6 +385,7 @@ class SyncSession:
         timeout_seconds: float | None = None,
         retries: int | None = None,
         dry_run: bool | None = None,
+        byte_range: tuple[int, int] | None = None,
     ) -> SyncSession:
         """This session with other options for the calls made through what is returned.
 
@@ -352,12 +397,18 @@ class SyncSession:
             retries: How many times an idempotent request is tried again; ``None`` keeps it.
             dry_run: Whether a write is stopped and shown in place of being sent; ``None``
                 keeps what this session does.
+            byte_range: The bytes a download asks for, ``(first, last)`` counted from 0 and
+                both included (an HTTP ``Range``); ``None`` keeps what this session asks.
 
         Returns:
             A session over the same connections, with the options given.
         """
         return _with_options(
-            self, timeout_seconds=timeout_seconds, retries=retries, dry_run=dry_run
+            self,
+            timeout_seconds=timeout_seconds,
+            retries=retries,
+            dry_run=dry_run,
+            byte_range=byte_range,
         )
 
     def way_of(self, token: str) -> str:
@@ -409,6 +460,8 @@ class AsyncSession:
         self._guard = guard
         #: The timeout of each request where it is not the client's own (:meth:`with_options`).
         self._timeout_seconds: float | None = None
+        #: The bytes a download asks for (``with_options(byte_range=...)``); ``None``: all.
+        self._byte_range: tuple[int, int] | None = None
 
     async def _send(
         self, request: httpx2.Request, *, idempotent: bool, follow_redirects: bool = True
@@ -437,15 +490,30 @@ class AsyncSession:
         raise AssertionError("stamina returns or raises inside the loop")  # pragma: no cover
 
     async def send[T](self, endpoint: Endpoint[T]) -> T:
-        """Call ``endpoint`` once and return its parsed response."""
-        request = endpoint.request(self._client)
+        """Call ``endpoint`` once and return its parsed response.
+
+        A download asked for a range that nothing in the file satisfies (``416``: an empty
+        file, a part past its end) is asked again for the whole file.
+        """
+        try:
+            response = await self._exchange(endpoint, self._byte_range)
+        except YandexError as refused:
+            if refused.status != _UNSATISFIABLE or not _asks_a_range(endpoint, self._byte_range):
+                raise
+            response = await self._exchange(endpoint, None)
+        return endpoint.parse(response)
+
+    async def _exchange(
+        self, endpoint: Endpoint, byte_range: tuple[int, int] | None
+    ) -> httpx2.Response:
+        """Send ``endpoint`` once, asking for ``byte_range`` of its file if it is a download."""
+        request = _ranged(endpoint.request(self._client), endpoint, byte_range)
         request = _announce(self._before_send, self._guard, endpoint, request)
-        response = await self._send(
+        return await self._send(
             request,
             idempotent=endpoint.idempotent,
             follow_redirects=endpoint.follow_redirects,
         )
-        return endpoint.parse(response)
 
     def iterate[P, I](
         self,
@@ -504,6 +572,7 @@ class AsyncSession:
         timeout_seconds: float | None = None,
         retries: int | None = None,
         dry_run: bool | None = None,
+        byte_range: tuple[int, int] | None = None,
     ) -> AsyncSession:
         """This session with other options for the calls made through what is returned.
 
@@ -515,12 +584,18 @@ class AsyncSession:
             retries: How many times an idempotent request is tried again; ``None`` keeps it.
             dry_run: Whether a write is stopped and shown in place of being sent; ``None``
                 keeps what this session does.
+            byte_range: The bytes a download asks for, ``(first, last)`` counted from 0 and
+                both included (an HTTP ``Range``); ``None`` keeps what this session asks.
 
         Returns:
             A session over the same connections, with the options given.
         """
         return _with_options(
-            self, timeout_seconds=timeout_seconds, retries=retries, dry_run=dry_run
+            self,
+            timeout_seconds=timeout_seconds,
+            retries=retries,
+            dry_run=dry_run,
+            byte_range=byte_range,
         )
 
     def way_of(self, token: str) -> str:

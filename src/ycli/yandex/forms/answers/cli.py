@@ -6,7 +6,7 @@ import typer
 
 from ycli.cli.output import BinaryResult
 from ycli.cli.progress import wait_for
-from ycli.cli.typedefs import AllOption, LimitOption, NextOption, values_option
+from ycli.cli.typedefs import AllOption, LimitOption, NextOption, OutputOption, values_option
 from ycli.settings import AppConfig
 from ycli.yandex.core.listing import Listing
 from ycli.yandex.forms.answers.models import (
@@ -207,6 +207,23 @@ def export(
     )
     op = forms.answers.export(survey_id, body=body)
     return _finish_export(forms, config, survey_id, op, wait, output)
+
+
+@app.command()
+def export_download(
+    survey_id: SurveyIDArg,
+    task_id: Annotated[
+        str,
+        typer.Argument(
+            metavar="TASK_ID", help="Id of the export operation, as `export --no-wait` gave it."
+        ),
+    ],
+    output: OutputOption = None,
+    *,
+    forms: FormsClient,
+) -> BinaryResult:
+    """Download a finished answers export to --output (or stdout) as raw bytes."""
+    return BinaryResult(forms.answers.export_download(survey_id, task_id), output)
 
 
 @app.command()

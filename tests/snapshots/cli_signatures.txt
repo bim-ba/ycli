@@ -147,6 +147,7 @@ forms access update: --access:TEXT! --action:TEXT! --body-file:FILE --dry-run:BO
 forms answers columns-list: --body-file:FILE --dry-run:BOOLEAN=False --field:TEXT --format:CHOICE --profile:TEXT --questions:TEXT --use-slugs:BOOLEAN --yes:BOOLEAN=False SURVEY_ID:TEXT!
 forms answers delete: --body-file:FILE --dry-run:BOOLEAN=False --field:TEXT --format:CHOICE --profile:TEXT --yes:BOOLEAN=False ANSWER_ID:INTEGER! SURVEY_ID:TEXT!
 forms answers export: --body-file:FILE --column:TEXT --dry-run:BOOLEAN=False --field:TEXT --finished-at:TEXT --format:TEXT --limit:INTEGER --output:TEXT --pk:INTEGER --profile:TEXT --started-at:TEXT --upload-files:BOOLEAN --upload:TEXT --wait:BOOLEAN=True --yes:BOOLEAN=False SURVEY_ID:TEXT!
+forms answers export-download: --body-file:FILE --dry-run:BOOLEAN=False --field:TEXT --format:CHOICE --output:TEXT --profile:TEXT --yes:BOOLEAN=False SURVEY_ID:TEXT! TASK_ID:TEXT!
 forms answers get: --answer-id:INTEGER --answer-key:TEXT --body-file:FILE --dry-run:BOOLEAN=False --field:TEXT --format:CHOICE --profile:TEXT --yes:BOOLEAN=False
 forms answers integrations-list: --answer-id:INTEGER --answer-key:TEXT --body-file:FILE --dry-run:BOOLEAN=False --field:TEXT --format:CHOICE --profile:TEXT --yes:BOOLEAN=False
 forms answers list: --all:BOOLEAN=False --answer-format:TEXT --body-file:FILE --date-from:TEXT --date-to:TEXT --dry-run:BOOLEAN=False --field:TEXT --format:CHOICE --limit:INTEGER RANGE --next:TEXT --ordering:TEXT --page-size:INTEGER --profile:TEXT --questions:TEXT --use-slugs:BOOLEAN --yes:BOOLEAN=False SURVEY_ID:TEXT!

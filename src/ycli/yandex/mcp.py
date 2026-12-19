@@ -8,12 +8,15 @@ negligible next to the HTTP round trip it serves.
 
 from __future__ import annotations
 
+import base64
 import logging
+import mimetypes
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
 from importlib.resources import files
 from typing import TYPE_CHECKING, Annotated, Any
+from urllib.parse import quote
 
 from fastmcp import FastMCP
 from fastmcp.exceptions import ToolError
@@ -22,6 +25,7 @@ from fastmcp.server.dependencies import get_access_token, get_http_request
 from fastmcp.server.middleware import Middleware
 from fastmcp.server.transforms import Transform
 from fastmcp.tools.base import ToolResult
+from mcp.types import BlobResourceContents, EmbeddedResource, ImageContent, TextContent
 from pydantic import Field, SecretStr, ValidationError
 from pydantic_core import to_jsonable_python
 
@@ -33,6 +37,7 @@ from ycli.settings import (
     missing_credentials,
 )
 from ycli.yandex.core.continuation import HANDLES, NOTHING_ELSE, RULE
+from ycli.yandex.core.endpoint import Download
 from ycli.yandex.core.guard import Guard, PlannedRequest, RequestPlanned
 from ycli.yandex.errors import next_step
 from ycli.yandex.factory import build_client
@@ -100,12 +105,180 @@ Next = Annotated[
         f"{RULE}."
     ),
 ]
+# The handle of every download tool: which part of a file too big for one answer to hand over.
+Part = Annotated[
+    int | None,
+    Field(
+        ge=1,
+        description="Which part of a file bigger than one answer carries "
+        "(YCLI__HTTP__MAX_TOOL_FILE_BYTES) to hand over, from 1; omitted means 1. The answer to "
+        "part 1 says how many parts there are.",
+    ),
+]
 # The most a tool's input schema may weigh, as ``len(json.dumps(schema))`` of what the server
 # lists. A client reads every tool's schema before the first call, and some cut a large one
 # short; a body that would take a tool over the budget is declared with :class:`OverBudget`.
 SCHEMA_BUDGET_BYTES = 32_768
 # The key of a parameter's schema that names the model to read with ``schema_get``.
 SCHEMA_ADDRESS = "x-ycli-schema"
+# Anthropic's API takes an image of at most 5 MB, so an image block stays under it even as base64
+# (3.75 MB of bytes); a bigger image is handed over as a file, which the agent opens.
+IMAGE_BLOCK_BYTES = 3_750_000
+# The type a file is sent as when the sender does not say what it is.
+_UNTYPED = frozenset({"application/octet-stream", "binary/octet-stream"})
+# The images a model reads, each told by its first bytes (WebP's by its RIFF header).
+_IMAGE_TYPES = frozenset({"image/png", "image/jpeg", "image/gif", "image/webp"})
+
+
+class FileResult(ToolResult):
+    """The answer of a tool that downloads: the file itself, which the client saves or shows.
+
+    A file has no JSON schema, so such a tool lists none; its return type says why
+    (``tests/architecture/test_tool_metadata.py``). :func:`file_result` builds one.
+    """
+
+
+def _image_type(data: bytes) -> str | None:
+    r"""The type of an image a model reads, told by its first bytes; ``None`` for anything else.
+
+    Examples:
+        >>> (
+        ...     _image_type(b"\x89PNG\r\n\x1a\n"),
+        ...     _image_type(b"RIFF0000WEBPVP8 "),
+        ...     _image_type(b"%PDF"),
+        ... )
+        ('image/png', 'image/webp', None)
+    """
+    signatures = {
+        b"\x89PNG\r\n\x1a\n": "image/png",
+        b"\xff\xd8\xff": "image/jpeg",
+        b"GIF87a": "image/gif",
+        b"GIF89a": "image/gif",
+    }
+    for signature, image in signatures.items():
+        if data.startswith(signature):
+            return image
+    return "image/webp" if data[:4] == b"RIFF" and data[8:12] == b"WEBP" else None
+
+
+def for_part[C: DomainClient](client: C, part: int | None, size: int) -> C:
+    """``client``, asking a download only for the bytes of ``part`` (an HTTP ``Range``).
+
+    Every part, the first too, asks for its own bytes alone, so no call moves more than one
+    part: a big file never sits whole in memory, and no call outlasts a client's time limit for
+    a tool (60 s is reported for Claude Desktop) because of the size of the file. A file that
+    fits one answer comes whole in its first part. A server that takes no range sends the whole
+    file, and :func:`file_result` cuts the part out of it.
+
+    Args:
+        client: The client of the tool.
+        part: The tool's ``part``, from 1; ``None`` is 1.
+        size: The bytes of one part (``YCLI__HTTP__MAX_TOOL_FILE_BYTES``).
+
+    Returns:
+        The client to download through.
+    """
+    first = ((part or 1) - 1) * size
+    return client.with_options(byte_range=(first, first + size - 1))
+
+
+def file_result(
+    data: bytes, *, limit: int, name: str | None = None, part: int | None = None
+) -> FileResult:
+    r"""A downloaded file as the answer of a tool: an image to look at, any other file to open.
+
+    The type is the one the API sent, else the one the name implies, else
+    ``application/octet-stream``; the type of an image a model reads counts only where the bytes
+    bear it out (Wiki sends a missing preview as ``image/png`` that is text). Such an image up to
+    :data:`IMAGE_BLOCK_BYTES` comes as an image block the model sees; any other file as an
+    embedded resource, which a client that takes files saves where the agent can open it
+    (Claude Code and Cowork do). A line naming the file comes first.
+
+    A file bigger than ``limit`` comes in parts of ``limit`` bytes, each a file of no type of
+    its own: the line says which part this is, how many there are, and that the agent joins
+    them in order. Claude Cowork drops an answer over 16 MiB, so one answer cannot carry more.
+
+    Args:
+        data: The file's bytes as a download returns them, or the part :func:`for_part` asked
+            for; a :class:`Download` brings the type, the name and the size of the whole file.
+        limit: The most bytes of a file one answer carries (``YCLI__HTTP__MAX_TOOL_FILE_BYTES``).
+        name: The file's name where the call knows it; else the one the API sent.
+        part: Which part of a file bigger than ``limit`` to hand over, from 1; ``None`` is 1.
+
+    Returns:
+        The line, then the file or its part.
+
+    Raises:
+        ToolError: The file has no such part, or the server sent other bytes than it.
+
+    Examples:
+        >>> answer = file_result(Download(b"%PDF-1.7", filename="spec.pdf"), limit=1000)
+        >>> answer.content[0].text
+        'spec.pdf (application/pdf, 8 bytes) is attached to this answer.'
+        >>> answer.content[1].resource.mime_type
+        'application/pdf'
+        >>> file_result(b"\x89PNG\r\n\x1a\n", limit=1000, name="logo.png").content[1].type
+        'image'
+        >>> file_result(b"%PDF-1.7", limit=3, name="big.pdf").content[0].text.split(". ")[1]
+        'This is part 1 of 3 (bytes 0-2)'
+    """
+    sent = data if isinstance(data, Download) else None
+    name = name or (sent.filename if sent else None) or "file"
+    total = sent.total if sent else len(data)
+    declared = sent.content_type if sent and sent.content_type not in _UNTYPED else None
+    declared = declared or mimetypes.guess_type(name)[0]
+    number, parts = part or 1, max(1, -(-total // limit))
+    if number > parts:
+        raise ToolError(f"{name} is {total} bytes, {parts} part(s) of {limit}: no part {number}.")
+    if parts > 1:
+        first = (number - 1) * limit
+        start = sent.start if sent else 0
+        piece = bytes(data[first - start : first - start + limit]) if first >= start else b""
+        if len(piece) != min(limit, total - first):
+            raise ToolError(
+                f"the server sent bytes {start}-{start + len(data) - 1} of {name}, "
+                f"not part {number}: ask for it again"
+            )
+        where = (first, total)
+        return _part(piece, name=name, mime=declared, number=number, parts=parts, where=where)
+    image = _image_type(data)
+    mime = image or (None if declared in _IMAGE_TYPES else declared) or "application/octet-stream"
+    line = TextContent(
+        type="text", text=f"{name} ({mime}, {len(data)} bytes) is attached to this answer."
+    )
+    encoded = base64.b64encode(data).decode("ascii")
+    if image and len(data) <= IMAGE_BLOCK_BYTES:
+        return FileResult(content=[line, ImageContent(type="image", data=encoded, mime_type=mime)])
+    blob = BlobResourceContents(uri=f"ycli://files/{quote(name)}", mime_type=mime, blob=encoded)
+    return FileResult(content=[line, EmbeddedResource(type="resource", resource=blob)])
+
+
+def _part(
+    piece: bytes, *, name: str, mime: str | None, number: int, parts: int, where: tuple[int, int]
+) -> FileResult:
+    """One part of a file too big for one answer, after a line that says how to get the rest.
+
+    ``where`` is the first byte of the part in the file and the size of the whole file.
+    """
+    first, total = where
+    what = f"{name} ({mime or 'application/octet-stream'}, {total} bytes) comes in {parts} parts"
+    which = f"This is part {number} of {parts} (bytes {first}-{first + len(piece) - 1})"
+    join = (
+        f"join the saved parts 1 to {parts} in that order into one file of {total} bytes, "
+        f'for example `cat <part 1> <part 2> ... > "{name}"`, and open that file'
+    )
+    then = (
+        f"Call this tool again with part={number + 1}, and so on up to part={parts}; then {join}."
+        if number < parts
+        else f"It is the last one: {join}."
+    )
+    line = TextContent(type="text", text=f"{what}, as one answer carries less. {which}. {then}")
+    blob = BlobResourceContents(
+        uri=f"ycli://files/{quote(name)}.part{number}of{parts}",
+        mime_type="application/octet-stream",
+        blob=base64.b64encode(piece).decode("ascii"),
+    )
+    return FileResult(content=[line, EmbeddedResource(type="resource", resource=blob)])
 
 
 class OverBudget:

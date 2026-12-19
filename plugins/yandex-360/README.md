@@ -37,7 +37,7 @@ MCP server automatically — no hand-copied config. The server launches via
 on `PATH` but no global `ycli` install. It serves the `tracker_*`, `wiki_*` and `forms_*`
 tools plus `status_get` (list them with `ycli mcp methods`) with honest annotations: reads carry `readOnlyHint=True`,
 writes declare an explicit `destructiveHint`/`idempotentHint`. Add `--read-only` to the
-start command to serve only the read tools; binary downloads stay CLI/SDK-only.
+start command to serve only the read tools; a download tool hands its file over as a file.
 
 The full set is 322 tools. A host that caps a request (VS Code: 128 tools) or a session that
 only needs part of it can narrow the server with `--toolsets core` (a curated everyday

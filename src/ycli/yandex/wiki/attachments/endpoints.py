@@ -5,9 +5,12 @@ Examples:
     'pages/7/attachments/9/download'
     >>> download_by_url("data/x/.files/d.png").params
     {'url': 'data/x/.files/d.png', 'download': 'true'}
+    >>> download_by_url("https://wiki.yandex.ru/data/x/.files/d.png?download=1").params["url"]
+    'data/x/.files/d.png'
 """
 
 from http import HTTPMethod
+from urllib.parse import urlsplit
 
 from ycli.yandex.core.endpoint import Endpoint, Paged, segment
 from ycli.yandex.wiki.attachments.models import (
@@ -51,9 +54,11 @@ def download(page_id: int, file_id: int) -> Endpoint[bytes]:
 
 def download_by_url(url: str) -> Endpoint[bytes]:
     """``GET /pages/attachments/download_by_url`` — the API redirects to the file, followed."""
-    # violation(as-given): an attachment's own ``download_url`` comes with a slash in front,
-    # and this endpoint refuses the address with it (400, measured); either form is taken.
-    params = {"url": url.removeprefix("/"), "download": "true"}
+    # violation(as-given): the endpoint takes only ``<slug>/.files/<name>`` (measured): an
+    # attachment's own ``download_url`` comes with a slash in front (400), and the ``url`` of a
+    # search hit is a whole link with ``?download=1`` (400 with the host, 404 with the query).
+    # Each of them is taken, as its path.
+    params = {"url": urlsplit(url).path.removeprefix("/"), "download": "true"}
     return Endpoint(HTTPMethod.GET, "pages/attachments/download_by_url", bytes, params=params)
 
 
