@@ -10,6 +10,7 @@ the httpx2 core needs a case, and every case must name something that exists.
 from __future__ import annotations
 
 import asyncio
+import base64
 import json
 import re
 from dataclasses import replace
@@ -18,6 +19,7 @@ from typing import TYPE_CHECKING, Any
 import pytest
 from fastmcp import Client
 from fastmcp.exceptions import McpError, ToolError
+from mcp.types import BlobResourceContents, EmbeddedResource, ImageContent
 from pydantic import BaseModel, SecretStr
 from typer.testing import CliRunner
 
@@ -159,6 +161,16 @@ class _MCPSession:
 
     def call(self, name: str, arguments: Mapping[str, Any]) -> object:
         result = self._runner.run(self._client.call_tool(name, dict(arguments)))
+        handed = [
+            block for block in result.content if isinstance(block, ImageContent | EmbeddedResource)
+        ]
+        if handed:
+            # A download hands its file over: its bytes are what the CLI prints.
+            (file,) = handed
+            if isinstance(file, ImageContent):
+                return base64.b64decode(file.data)
+            assert isinstance(file.resource, BlobResourceContents), file.resource
+            return base64.b64decode(file.resource.blob)
         data = result.structured_content
         # FastMCP wraps a non-object result (a list, a scalar) as {"result": …}. The listing
         # carries no output schema (it is dropped to keep tools/list small), so the flag is read

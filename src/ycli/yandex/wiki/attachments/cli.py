@@ -91,7 +91,8 @@ def download_by_url(
         str,
         typer.Argument(
             metavar="URL",
-            help="Page-slug URL: <slug>/.files/<filename>, or an attachment's download_url.",
+            help="Page-slug URL: <slug>/.files/<filename>, an attachment's download_url, "
+            "or the url of a search hit of type file.",
         ),
     ],
     output: OutputOption = None,

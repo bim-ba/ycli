@@ -13,9 +13,11 @@ from ycli.yandex.mcp import (
     WRITE_IDEMPOTENT,
     WRITE_TAG,
     All,
+    FileResult,
     Next,
     app_config,
     client_provider,
+    file_result,
     new_server,
 )
 from ycli.yandex.wiki.client import WikiClient
@@ -39,10 +41,12 @@ __all__ = [
     "WRITE_IDEMPOTENT",
     "WRITE_TAGS",
     "All",
+    "FileResult",
     "Next",
     "PageID",
     "Slug",
     "app_config",
+    "file_result",
     "new_server",
     "wiki_client",
 ]

@@ -44,7 +44,12 @@ async def test_the_source_schemas_do_carry_doctests():
     """Bite: without the transform request models list their doctests, so the strip is real."""
     raw = {tool.name: tool for tool in await tracker_mcp.list_tools()}
     assert any(">>>" in json.dumps(tool.parameters) for tool in raw.values())
-    assert all(tool.output_schema for tool in raw.values())
+    # Every tool lists an output schema there, but one that answers a file (``FileResult``).
+    assert {name for name, tool in raw.items() if not tool.output_schema} == {
+        "attachments_download",
+        "attachments_thumbnails_download",
+        "entities_attachments_download",
+    }
 
 
 async def test_the_listing_has_no_output_schema_and_no_doctest():

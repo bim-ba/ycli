@@ -1,1 +1,1 @@
-| ycli | Tracker, Wiki, Forms, DataLens | 460: Tracker 187, Wiki 56, Forms 79, DataLens 136, and `schema_get`, `status_get` | yes | `ycli mcp start --read-only` | all |
+| ycli | Tracker, Wiki, Forms, DataLens | 469: Tracker 190, Wiki 59, Forms 82, DataLens 136, and `schema_get`, `status_get` | yes | `ycli mcp start --read-only` | all |

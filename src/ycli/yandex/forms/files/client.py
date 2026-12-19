@@ -1,7 +1,7 @@
 """Forms file-storage client on the httpx2 core: upload, verify, download and delete.
 
-Upload and download move raw bytes, which a JSON MCP result cannot carry, so they stay SDK
-and CLI only; verify and delete also ship as MCP tools.
+Upload and download move raw bytes. A download reaches MCP too, its tool handing the file over
+as a file; the upload of a local file stays SDK and CLI only. Verify and delete are MCP tools.
 """
 
 from __future__ import annotations

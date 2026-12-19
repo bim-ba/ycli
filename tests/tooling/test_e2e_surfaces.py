@@ -158,7 +158,9 @@ def test_an_argument_left_at_its_default_is_not_sent_to_the_tool(listener, api):
 
 def test_the_report_lists_where_the_surfaces_are_not_one_operation(driver):
     unequal = driver.report.unequal
-    assert "tracker.attachments.download" in unequal["operations with no tool"]
+    # An upload from the caller's disk has no tool; a download has one that hands the file over.
+    assert "tracker.attachments.import_for_comment" in unequal["operations with no tool"]
+    assert "tracker.attachments.download" not in unequal["operations with no tool"]
     assert (
         "wiki.pages.get: fields"
         in (unequal["operations whose method takes what the tool does not"])

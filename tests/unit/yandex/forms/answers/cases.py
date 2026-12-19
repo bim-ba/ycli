@@ -230,8 +230,8 @@ CASES = [
     Case(
         "forms.answers.export_download",
         args=(SID, "op-77"),
-        cli=None,
-        mcp=None,
+        cli=["forms", "answers", "export-download", SID, "op-77"],
+        mcp=("forms_answers_export_download", {"survey_id": SID, "task_id": "op-77"}),
         exchanges=[
             (
                 Sent("GET", f"surveys/{SID}/answers/export-results", {"task_id": "op-77"}),

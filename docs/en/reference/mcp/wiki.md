@@ -7,7 +7,7 @@ generated: true
 
 # Wiki MCP tools
 
-56 tools.
+59 tools.
 
 ## `wiki_me_get`
 
@@ -431,8 +431,8 @@ replies' threading.
 
 Attachments (name, size, mime type) on a page id, auto-paginated (drains ``next_cursor``).
 
-Capped at the configured item cap unless ``limit`` is given. This is the list surface;
-downloading an attachment's bytes is CLI/SDK-only (binary blobs are not an MCP payload).
+Capped at the configured item cap unless ``limit`` is given. Each item's ``id`` is what
+``attachments_download`` takes to hand the file itself over.
 
 | Parameter | Type | Required | Description |
 |---|---|:---:|---|
@@ -451,7 +451,52 @@ Metadata of one attachment (``GET /pages/{id}/attachments/{file_id}``).
 
 Name, size, MIME type, download URL, whether a preview exists and the virus-check status.
 Yandex does not document this operation (it is in the live OpenAPI only) and may change it.
-Fetching the bytes (``download``, ``preview``) is CLI/SDK-only.
+``attachments_download`` hands the file itself over, ``attachments_previews_download`` its
+preview.
+
+| Parameter | Type | Required | Description |
+|---|---|:---:|---|
+| `page_id` | integer | yes | Numeric id of the page the file is attached to. |
+| `file_id` | integer | yes | Numeric id of the attachment. |
+
+## `wiki_attachments_download`
+
+*Download Wiki attachment* · read-only
+
+An attachment of a Wiki page, handed over as a file (an image as an image).
+
+A client that takes files from tools saves it where you can open it (Claude Code and Cowork
+do); a line before it names the file, its type and size. A file bigger than
+``YCLI__HTTP__MAX_TOOL_FILE_BYTES`` is refused: ``ycli wiki attachments download`` gets it.
+
+| Parameter | Type | Required | Description |
+|---|---|:---:|---|
+| `page_id` | integer | yes | Numeric id of the page the file is attached to. |
+| `file_id` | integer | yes | Numeric id of the attachment. |
+
+## `wiki_attachments_download_by_url`
+
+*Download Wiki attachment by URL* · read-only
+
+The file a page-slug URL names, handed over as a file (an image as an image).
+
+The ``.files/`` links in a page's content name its attachments so, without their ids, and
+the ``url`` of a search hit of type ``file`` goes here as it is. A client that takes files
+from tools saves it where you can open it (Claude Code and Cowork do). A file bigger than
+``YCLI__HTTP__MAX_TOOL_FILE_BYTES`` is refused: the CLI gets it.
+
+| Parameter | Type | Required | Description |
+|---|---|:---:|---|
+| `url` | string | yes | Page-slug URL: ``<slug>/.files/<filename>``, an attachment's ``download_url``, or the ``url`` of a ``pages_search`` hit of type ``file``. |
+
+## `wiki_attachments_previews_download`
+
+*Download Wiki attachment preview* · read-only
+
+The preview image of an attachment, as an image to look at; undocumented API.
+
+Only an attachment with ``has_preview: true`` (``attachments_get``) has one. For any other
+the API sends a placeholder that is not an image, handed over as a file of unknown type.
 
 | Parameter | Type | Required | Description |
 |---|---|:---:|---|

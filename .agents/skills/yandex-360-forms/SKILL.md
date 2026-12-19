@@ -30,7 +30,7 @@ Drive Yandex Forms via `ycli` — reads **and writes** — through the CLI, the 
 You can **read** any form your token can access. You can **write** to any form you have permission on. Both ship on all three ycli surfaces:
 
 - **CLI** — `uv run ycli forms <group> <cmd>` (full surface, including binary uploads/downloads)
-- **MCP** — `forms_*` tools, reads and writes. Write tools carry honest annotations (`readOnlyHint=False`, explicit `destructiveHint`); `ycli mcp start --read-only` hides them. Binary payloads (files/images upload, keysets/exports download) are CLI/SDK-only.
+- **MCP** — `forms_*` tools, reads and writes. Write tools carry honest annotations (`readOnlyHint=False`, explicit `destructiveHint`); `ycli mcp start --read-only` hides them. The uploads of a local file (files, images, subscription attachments) are CLI/SDK-only; a download (a key set, an export, a stored file) hands the file over as a file.
 - **SDK** — `from ycli.yandex.forms.client import FormsClient` → `FormsClient(oauth_token=…, organization_id=…)`
 
 ---
@@ -127,11 +127,11 @@ MCP: `forms_filling_submit`. The form must be published (`is_published: true`) o
 ```bash
 uv run ycli forms keysets create <form_id> --name my-keyset --total 3 --enabled
 uv run ycli forms keysets update <form_id> <keyset_id> --name renamed --total 5 --disabled
-uv run ycli forms keysets download <form_id> <keyset_id> --output keys.xlsx   # binary — CLI/SDK only
+uv run ycli forms keysets download <form_id> <keyset_id> --output keys.xlsx   # MCP: forms_keysets_download
 uv run ycli forms keysets delete <form_id> <keyset_id>
 ```
 
-MCP: `forms_keysets_create` / `forms_keysets_update` / `forms_keysets_delete` (download is CLI/SDK-only).
+MCP: `forms_keysets_create` / `forms_keysets_update` / `forms_keysets_delete` / `forms_keysets_download` (the keys as a file).
 
 ### 3.5. Exports and binary operations
 
@@ -151,7 +151,7 @@ uv run ycli forms answers restore <form_id> <answer_id>
 
 MCP: `forms_images_clone`, `forms_answers_delete`, `forms_answers_restore`. On the test organization the API answered `400 disabled` ("function is blocked") to answer delete and restore, so they are wrapped from the spec but not verified against a live form.
 
-MCP note: `forms_answers_export` triggers the export and `forms_operations_get` polls it, but the **download** of the produced file — like every raw-bytes operation here (`files upload/download`, `images upload`, `keysets download`) — is CLI/SDK-only; MCP excludes raw binary payloads. `forms_files_delete` (destructive) and `forms_files_verify` are on MCP.
+MCP note: `forms_answers_export` triggers the export, `forms_operations_get` polls it, and `forms_answers_export_download` hands the produced file over as a file (CLI: `forms answers export-download <form_id> <task_id>`, or `export --wait` for all three). `forms_files_download` and `forms_keysets_download` hand their files over the same way; the uploads of a local file (`files upload`, `images upload`, `subscriptions attach`) are CLI/SDK-only. `forms_files_delete` (destructive) and `forms_files_verify` are on MCP.
 
 ---
 

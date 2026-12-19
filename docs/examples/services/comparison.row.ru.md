@@ -1,1 +1,1 @@
-| ycli | Трекер, Вики, Формы, DataLens | 460: Трекер 187, Вики 56, Формы 79, DataLens 136 и `schema_get`, `status_get` | да | `ycli mcp start --read-only` | все |
+| ycli | Трекер, Вики, Формы, DataLens | 469: Трекер 190, Вики 59, Формы 82, DataLens 136 и `schema_get`, `status_get` | да | `ycli mcp start --read-only` | все |

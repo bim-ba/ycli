@@ -14,10 +14,12 @@ from ycli.yandex.mcp import (
     WRITE_IDEMPOTENT,
     WRITE_TAG,
     All,
+    FileResult,
     Next,
     OverBudget,
     app_config,
     client_provider,
+    file_result,
     new_server,
 )
 
@@ -37,10 +39,12 @@ __all__ = [
     "WRITE_IDEMPOTENT",
     "WRITE_TAGS",
     "All",
+    "FileResult",
     "Next",
     "OverBudget",
     "SurveyID",
     "app_config",
+    "file_result",
     "forms_client",
     "new_server",
 ]

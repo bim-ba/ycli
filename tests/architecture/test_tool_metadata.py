@@ -1,6 +1,8 @@
 """Every MCP tool has a description and an output schema."""
 
 import asyncio
+import importlib
+import inspect
 import re
 from typing import Any
 
@@ -8,7 +10,9 @@ from jsonschema import Draft202012Validator
 from jsonschema.exceptions import SchemaError
 
 from tests.architecture.scanners import _probe_tools
+from tests.architecture.test_arch1 import _resource_dirs
 from tests.full_server import mcp, tools_with_output_schemas
+from ycli.yandex.mcp import FileResult
 
 
 def test_every_mcp_tool_has_description_and_output_schema():
@@ -16,20 +20,52 @@ def test_every_mcp_tool_has_description_and_output_schema():
 
     The docstring IS the client-facing description (the LLM's selector).
     The return type annotation IS the output schema (auto-derived by fastmcp).
-    Both are required — omitting either makes the tool invisible or unusable to agents.
-    See docs/conventions/resources.md §MCP tool-metadata standard.
+    Both are required — omitting either makes the tool invisible or unusable to agents. A tool
+    that answers a file (``-> FileResult``) lists no output schema: a file has none, and the line
+    before it says what it is. See docs/conventions/resources.md §MCP tool-metadata standard.
     """
     tools = asyncio.run(tools_with_output_schemas())  # the listing itself carries none
     assert tools, "no MCP tools discovered"
-    assert _undescribed_tools(tools) == []
+    files = _file_tools()
+    assert files, "no tool answers a file: the exemption covers nothing"
+    assert _undescribed_tools(tools, files) == []
 
 
-def _undescribed_tools(tools) -> list[str]:
-    """Tools with no docstring (→ description) or no return annotation (→ output schema)."""
-    return [tool.name for tool in tools if not tool.description or tool.output_schema is None]
+def _answers_a_file(function: object) -> bool:
+    """Whether a tool function answers a file, which no JSON schema describes."""
+    return inspect.signature(function).return_annotation is FileResult  # ty: ignore[invalid-argument-type]
+
+
+def _file_tools() -> set[str]:
+    """The served names of the tools that answer a file, read from each resource's own server.
+
+    The root server holds a mounted tool without its function, so each resource's server is
+    asked instead, as ``test_arch1_tool_function_is_named_like_its_tool`` does.
+    """
+    files = set()
+    for directory in _resource_dirs():
+        domain, resource = directory.parent.name, directory.name
+        server = importlib.import_module(f"ycli.yandex.{domain}.{resource}.mcp").mcp
+        for tool in asyncio.run(server.list_tools()):
+            if _answers_a_file(asyncio.run(server.get_tool(tool.name)).fn):
+                files.add(f"{domain}_{tool.name}")
+    return files
+
+
+def _undescribed_tools(tools, files: set[str] | frozenset[str] = frozenset()) -> list[str]:
+    """Tools with no docstring (→ description), or no output schema unless they answer a file."""
+    return [
+        tool.name
+        for tool in tools
+        if not tool.description or (tool.output_schema is None and tool.name not in files)
+    ]
 
 
 def test_the_description_and_output_schema_check_bites():
+    def hands_over_a_file() -> FileResult:
+        """Probe."""
+        return FileResult(content=[])
+
     def register(server):
         @server.tool
         def no_docstring() -> str:
@@ -44,7 +80,14 @@ def test_the_description_and_output_schema_check_bites():
             """Probe."""
             return ""
 
-    assert sorted(_undescribed_tools(_probe_tools(register))) == ["no_docstring", "no_return_type"]
+        server.tool(hands_over_a_file)
+
+    tools = _probe_tools(register)
+    assert _answers_a_file(hands_over_a_file)
+    assert not _answers_a_file(test_the_description_and_output_schema_check_bites)
+    files = {"hands_over_a_file"}
+    assert sorted(_undescribed_tools(tools, files)) == ["no_docstring", "no_return_type"]
+    assert "hands_over_a_file" in _undescribed_tools(tools)  # no schema, and not known as a file
 
 
 # What Claude Code does to a server's text and tools, from its documentation

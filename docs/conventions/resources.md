@@ -233,7 +233,7 @@ Every MCP tool MUST satisfy the following metadata contract.  fastmcp auto-deriv
 |---|---|---|
 | `name` | `@mcp.tool(name=…)` | the operation's name with its resource in front (`boards_update`), see [Naming an operation](#7-naming-an-operation). Prefixed with the service it is the CLI path of the same operation (`tracker_boards_update` = `ycli tracker boards update`) |
 | description | function docstring (first line) | One sentence; the LLM's primary selector — **required** |
-| output schema | return type annotation | A concrete type (`ModelClass`, `list[X]`, `dict[str, Any]`) — **required**; bodyless writes return `Ack` (see below) |
+| output schema | return type annotation | A concrete type (`ModelClass`, `list[X]`, `dict[str, Any]`) — **required**; bodyless writes return `Ack`, and a download returns `FileResult`, which has none (see below) |
 | parameters | `Annotated[T, Field(description=…)]` | **Every** input property carries a non-empty description (`tests/unit/mcp/test_mcp_metadata.py`). Reuse the shared aliases in `<domain>/dependencies.py` (`IssueKey`, `QueueID`, `Version`, `SurveyID`, `Slug`, …) instead of repeating a description per tool; a request `body` model describes itself through its fields |
 | `annotations` | `@mcp.tool(annotations={**<SET>, "title": "…"})` | `<SET>` matches the verb class exactly: `RO` for reads, `WRITE` for additive creates, `WRITE_IDEMPOTENT` for PATCH-style edits, `DESTRUCTIVE` for delete/clear/abort — plus an imperative title. Explicit because the MCP-spec default for an unannotated tool is `destructiveHint=true` |
 | `tags` | never passed | The root server derives them (`ycli.mcp.listing.DerivedTags`): the service from the tool's name, `write` when `readOnlyHint` is not true — the tag `ycli mcp start --read-only` disables wholesale. A tool that passes `tags=` fails the ast-grep rule `no-tool-tags` |
@@ -332,12 +332,37 @@ clears, aborts) therefore surface a typed `ycli.yandex.models.Ack`
 (`{ok: bool, detail: str}`): the MCP tool (and CLI command) constructs the `Ack` around the
 bodyless client call, as in the example above.
 
-### Binary payloads stay CLI/SDK-only
+### A download hands its file over
 
-Raw-bytes **downloads** (attachments, exports, keyset files) never become MCP tools —
-the matching *list* read does.  Upload endpoints may ship as MCP tools only in base64
-form (pydantic `Base64Bytes` input — see `wiki_attachments_upload` and the
-`wiki_uploadsessions_*` pipeline); raw file-path or multipart inputs stay on the CLI/SDK.
+A raw-bytes **download** (an attachment, an export, a key set) is an MCP tool like any other
+read, and it answers the file itself: `-> FileResult`, built by `file_result` from the shared
+module (re-exported by `<domain>/dependencies.py`). An image a model reads (PNG, JPEG, GIF,
+WebP, told by its first bytes) comes as an image block; any other file as an embedded resource
+with the type and name the API sent (`Download`, a `bytes` the core reads `Content-Type` and
+`Content-Disposition` into), which a client that takes files from tools saves where the agent
+opens it (Claude Code and Cowork do; Claude Desktop's chat takes only the image). A text line
+naming the file comes first. A file over `YCLI__HTTP__MAX_TOOL_FILE_BYTES` is refused, naming
+the setting and the CLI. No base64 in a JSON field: a model cannot read a file from it.
+
+```python
+@mcp.tool(
+    name="attachments_download",
+    annotations={**RO, "title": "Download Wiki attachment"},
+)
+def download(
+    page_id: PageID,
+    file_id: Annotated[int, Field(description="Numeric id of the attachment.")],
+    client: WikiClient = Depends(wiki_client),
+    config: AppConfig = Depends(app_config),
+) -> FileResult:
+    """An attachment of a Wiki page, handed over as a file (an image as an image)."""
+    data = client.attachments.download(page_id=page_id, file_id=file_id)
+    return file_result(data, limit=config.http.max_tool_file_bytes)
+```
+
+Uploads ship as MCP tools only in base64 form (pydantic `Base64Bytes` input — see
+`wiki_attachments_upload` and the `wiki_uploadsessions_*` pipeline); raw file-path or multipart
+inputs stay on the CLI/SDK, since a server has no disk of the caller.
 
 ### Enforcement
 
@@ -347,7 +372,8 @@ fails on a `.model_dump(` in any of the three. Both are fail-closed, with no exc
 
 `tests/architecture/test_tool_metadata.py::test_every_mcp_tool_has_description_and_output_schema`
 asserts that every registered tool has a non-empty `description` and a non-`None`
-`outputSchema`.  The test uses `fastmcp.Client` to list tools from the mounted root
+`outputSchema`, but for a tool that answers `FileResult` (read from its function's return
+annotation): `test_arch1_a_download_is_served_as_a_file` holds that one to calling a download.  The test uses `fastmcp.Client` to list tools from the mounted root
 server and checks the `tool.description` and `tool.output_schema` attributes (MCP spec
 field `outputSchema`; the MCP SDK v2 types under fastmcp 4 spell it in snake_case).
 

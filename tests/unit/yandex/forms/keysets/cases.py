@@ -101,7 +101,7 @@ CASES = [
         "forms.keysets.download",
         args=(SID, 6),
         cli=["forms", "keysets", "download", SID, "6"],
-        mcp=None,
+        mcp=("forms_keysets_download", {"survey_id": SID, "keyset_id": 6}),
         exchanges=[(Sent("GET", f"{KEYSETS}/6/download"), Reply(content=b"key-1\nkey-2\n"))],
     ),
 ]

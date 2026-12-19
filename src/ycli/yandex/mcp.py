@@ -8,12 +8,15 @@ negligible next to the HTTP round trip it serves.
 
 from __future__ import annotations
 
+import base64
 import logging
+import mimetypes
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
 from importlib.resources import files
 from typing import TYPE_CHECKING, Annotated, Any
+from urllib.parse import quote
 
 from fastmcp import FastMCP
 from fastmcp.exceptions import ToolError
@@ -22,6 +25,7 @@ from fastmcp.server.dependencies import get_access_token, get_http_request
 from fastmcp.server.middleware import Middleware
 from fastmcp.server.transforms import Transform
 from fastmcp.tools.base import ToolResult
+from mcp.types import BlobResourceContents, EmbeddedResource, ImageContent, TextContent
 from pydantic import Field, SecretStr, ValidationError
 from pydantic_core import to_jsonable_python
 
@@ -33,6 +37,7 @@ from ycli.settings import (
     missing_credentials,
 )
 from ycli.yandex.core.continuation import HANDLES, NOTHING_ELSE, RULE
+from ycli.yandex.core.endpoint import Download
 from ycli.yandex.core.guard import Guard, PlannedRequest, RequestPlanned
 from ycli.yandex.errors import next_step
 from ycli.yandex.factory import build_client
@@ -106,6 +111,96 @@ Next = Annotated[
 SCHEMA_BUDGET_BYTES = 32_768
 # The key of a parameter's schema that names the model to read with ``schema_get``.
 SCHEMA_ADDRESS = "x-ycli-schema"
+# Anthropic's API takes an image of at most 5 MB, so an image block stays under it even as base64
+# (3.75 MB of bytes); a bigger image is handed over as a file, which the agent opens.
+IMAGE_BLOCK_BYTES = 3_750_000
+# The type a file is sent as when the sender does not say what it is.
+_UNTYPED = frozenset({"application/octet-stream", "binary/octet-stream"})
+# The images a model reads, each told by its first bytes (WebP's by its RIFF header).
+_IMAGE_TYPES = frozenset({"image/png", "image/jpeg", "image/gif", "image/webp"})
+
+
+class FileResult(ToolResult):
+    """The answer of a tool that downloads: the file itself, which the client saves or shows.
+
+    A file has no JSON schema, so such a tool lists none; its return type says why
+    (``tests/architecture/test_tool_metadata.py``). :func:`file_result` builds one.
+    """
+
+
+def _image_type(data: bytes) -> str | None:
+    r"""The type of an image a model reads, told by its first bytes; ``None`` for anything else.
+
+    Examples:
+        >>> (
+        ...     _image_type(b"\x89PNG\r\n\x1a\n"),
+        ...     _image_type(b"RIFF0000WEBPVP8 "),
+        ...     _image_type(b"%PDF"),
+        ... )
+        ('image/png', 'image/webp', None)
+    """
+    signatures = {
+        b"\x89PNG\r\n\x1a\n": "image/png",
+        b"\xff\xd8\xff": "image/jpeg",
+        b"GIF87a": "image/gif",
+        b"GIF89a": "image/gif",
+    }
+    for signature, image in signatures.items():
+        if data.startswith(signature):
+            return image
+    return "image/webp" if data[:4] == b"RIFF" and data[8:12] == b"WEBP" else None
+
+
+def file_result(data: bytes, *, limit: int, name: str | None = None) -> FileResult:
+    r"""A downloaded file as the answer of a tool: an image to look at, any other file to open.
+
+    The type is the one the API sent, else the one the name implies, else
+    ``application/octet-stream``; the type of an image a model reads counts only where the bytes
+    bear it out (Wiki sends a missing preview as ``image/png`` that is text). Such an image up to
+    :data:`IMAGE_BLOCK_BYTES` comes as an image block the model sees; any other file as an
+    embedded resource, which a client that takes files saves where the agent can open it
+    (Claude Code and Cowork do). A line naming the file comes first.
+
+    Args:
+        data: The file's bytes as a download returns them; a :class:`Download` brings the type
+            and the name the API sent.
+        limit: The largest file handed over (``YCLI__HTTP__MAX_TOOL_FILE_BYTES``).
+        name: The file's name where the call knows it; else the one the API sent.
+
+    Returns:
+        The line, then the file.
+
+    Raises:
+        ToolError: The file is bigger than ``limit``.
+
+    Examples:
+        >>> answer = file_result(Download(b"%PDF-1.7", filename="spec.pdf"), limit=1000)
+        >>> answer.content[0].text
+        'spec.pdf (application/pdf, 8 bytes) is attached to this answer.'
+        >>> answer.content[1].resource.mime_type
+        'application/pdf'
+        >>> file_result(b"\x89PNG\r\n\x1a\n", limit=1000, name="logo.png").content[1].type
+        'image'
+    """
+    sent = data if isinstance(data, Download) else None
+    name = name or (sent.filename if sent else None) or "file"
+    if len(data) > limit:
+        raise ToolError(
+            f"{name} is {len(data)} bytes, more than a tool hands over ({limit}, "
+            "YCLI__HTTP__MAX_TOOL_FILE_BYTES): download it with the CLI."
+        )
+    image = _image_type(data)
+    declared = sent.content_type if sent and sent.content_type not in _UNTYPED else None
+    declared = declared or mimetypes.guess_type(name)[0]
+    mime = image or (None if declared in _IMAGE_TYPES else declared) or "application/octet-stream"
+    line = TextContent(
+        type="text", text=f"{name} ({mime}, {len(data)} bytes) is attached to this answer."
+    )
+    encoded = base64.b64encode(data).decode("ascii")
+    if image and len(data) <= IMAGE_BLOCK_BYTES:
+        return FileResult(content=[line, ImageContent(type="image", data=encoded, mime_type=mime)])
+    blob = BlobResourceContents(uri=f"ycli://files/{quote(name)}", mime_type=mime, blob=encoded)
+    return FileResult(content=[line, EmbeddedResource(type="resource", resource=blob)])
 
 
 class OverBudget:

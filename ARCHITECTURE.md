@@ -103,16 +103,21 @@ program stays a test.
   `test_an_empty_reply_is_answered_the_same_by_the_cli_and_mcp` (`tests/contract/test_contract.py`)
   replays every contract case with an empty object for a reply: the command and the tool
   return the same data or both fail, so neither judges a reply the other shows as it is.
-- **What works with a file on the caller's disk is not served over MCP.** A server has no disk
-  of the caller, and bytes do not round-trip a tool result. It is one rule for a client method
-  that gives or takes the bytes of a file (`-> bytes`, or a `bytes` argument: the check reads
-  the signature, so no marker says it; an upload that takes base64 is a tool like any other) and
-  for `ycli sync`, which reads and writes the caller's working tree and has no tool at all
-  ([#520](https://github.com/bim-ba/ycli/issues/520)): an agent runs the command.
+- **A download is served over MCP as a file; what reads the caller's disk is not.** The tool
+  of a download (a client method `-> bytes`) answers `FileResult`: the file itself, built by
+  `ycli.yandex.mcp.file_result` (an image a model reads as an image block, any other file as an
+  embedded resource with its type), which a client that takes files from tools saves where the
+  agent opens it (Claude Code and Cowork do), up to `YCLI__HTTP__MAX_TOOL_FILE_BYTES`. No other
+  tool answers one: `test_arch1_a_download_is_served_as_a_file` reads both ways. A server has no
+  disk of the caller, so a client method that takes the bytes of a file (a `bytes` argument:
+  the check reads the signature, so no marker says it) may lack a tool, though an upload that
+  takes base64 is a tool like any other; and `ycli sync`, which reads and writes the caller's
+  working tree, has no tool at all ([#520](https://github.com/bim-ba/ycli/issues/520)): an
+  agent runs the command.
 - **Exceptions:** `# violation(arch-1): <reason>` above a tool — it has no CLI command of its own
   name because one command serves several tools; the same marker above a client method — an
   SDK-internal primitive that is a step of another operation; a
-  resource whose every operation is a file's or marked so serves no MCP tool. `status/` and the `ycli.mcp` server package are
+  resource whose every operation takes a file or is marked so serves no MCP tool. `status/` and the `ycli.mcp` server package are
   cross-cutting surfaces, not resources; `ARCH1_NON_RESOURCE_CLI_GROUPS` lists the CLI group every
   service mounts that is no resource (`<service> auth`, built once from the registry).
 

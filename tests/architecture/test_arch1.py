@@ -173,34 +173,44 @@ def _operation_methods():
             yield f"{slug}.{attr}.{op}", getattr(resource, op)
 
 
-def _moves_a_file(method: object) -> bool:
-    """Whether a client method gives the caller the bytes of a file, or takes them.
+def _takes_a_file(method: object) -> bool:
+    """Whether a client method takes the bytes of a file from the caller: an upload.
 
-    What works with a file on the caller's disk is not served over MCP: a server has no disk of
-    the caller, and bytes do not round-trip a tool result. The signature says it, so no marker
-    does: ``-> bytes`` or a ``bytes`` argument.
+    What reads a file on the caller's disk is not served over MCP: a server has no disk of the
+    caller. The signature says it, so no marker does: a ``bytes`` argument. (An upload that takes
+    base64 is a tool like any other; a download, ``-> bytes``, is served, see
+    :func:`test_arch1_a_download_is_served_as_a_file`.)
     """
     signature = inspect.signature(inspect.unwrap(method))  # ty: ignore[invalid-argument-type]
-    held = [signature.return_annotation, *(one.annotation for one in signature.parameters.values())]
-    return any(annotation in (bytes, "bytes") for annotation in held)
+    return any(one.annotation in (bytes, "bytes") for one in signature.parameters.values())
+
+
+def _gives_a_file(method: object) -> bool:
+    """Whether a client method gives the caller the bytes of a file: a download, ``-> bytes``."""
+    signature = inspect.signature(inspect.unwrap(method))  # ty: ignore[invalid-argument-type]
+    return signature.return_annotation in (bytes, "bytes")
 
 
 def _marked_asymmetries() -> set[str]:
     return {operation for operation, method in _operation_methods() if _is_marked(method)}
 
 
-def _file_operations() -> set[str]:
-    return {operation for operation, method in _operation_methods() if _moves_a_file(method)}
+def _upload_operations() -> set[str]:
+    return {operation for operation, method in _operation_methods() if _takes_a_file(method)}
+
+
+def _download_operations() -> set[str]:
+    return {operation for operation, method in _operation_methods() if _gives_a_file(method)}
 
 
 def surface_asymmetries() -> set[str]:
     """The client operations served by one surface only, ``domain.resource.op``.
 
     ARCH-1 operation-level parity (D2): every public client operation is wrapped on BOTH the CLI
-    and the MCP surface, except a method that moves a file (the rule, read off its signature)
-    and the methods with ``# violation(arch-1): <reason>`` above them.
+    and the MCP surface, except a method that takes a file from the caller (the rule, read off
+    its signature) and the methods with ``# violation(arch-1): <reason>`` above them.
     """
-    return _marked_asymmetries() | _file_operations()
+    return _marked_asymmetries() | _upload_operations()
 
 
 def test_arch1_operation_level_parity():
@@ -219,22 +229,23 @@ def test_arch1_operation_level_parity():
         for op in _surface_gaps(sdk_ops, cli_ops, mcp_ops):
             gaps[f"{slug}.{attr}.{op}"] = (op in cli_ops, op in mcp_ops)
     marked = _marked_asymmetries()
-    # A file is the CLI's to move: such an operation may lack a tool, never a command.
-    files = {op for op in _file_operations() if op in gaps and gaps[op][0]}
-    unexpected = sorted(set(gaps) - marked - files)
+    # A file the caller sends is the CLI's to read: such an operation may lack a tool, never a
+    # command.
+    uploads = {op for op in _upload_operations() if op in gaps and gaps[op][0]}
+    unexpected = sorted(set(gaps) - marked - uploads)
     resolved = sorted(marked - set(gaps))
-    needless = sorted(marked & _file_operations())
+    needless = sorted(marked & _upload_operations())
     assert not unexpected and not resolved and not needless, (
         "operation-level surface parity drifted. Every client op must be wrapped on BOTH the "
         "CLI and MCP surfaces, or have `# violation(arch-1): <reason>` above the client method.\n"
         f"  newly unwrapped (wrap on both surfaces, or mark with a reason): {unexpected}\n"
         f"  now wrapped (remove the marker): {resolved}\n"
-        f"  moves a file, which says it already (remove the marker): {needless}"
+        f"  takes a file, which says it already (remove the marker): {needless}"
     )
 
 
 def test_arch1_a_file_operation_is_known_by_its_signature():
-    """Prove-it: bytes given or taken say a method moves a file; anything else does not."""
+    """Prove-it: bytes taken say an upload, bytes given a download; anything else is neither."""
 
     def download(self, file_id: str) -> bytes:
         return b""
@@ -248,15 +259,67 @@ def test_arch1_a_file_operation_is_known_by_its_signature():
     def deferred(self, file_id: str) -> "bytes":
         return b""
 
-    assert [_moves_a_file(one) for one in (download, upload, get, deferred)] == [
-        True,
-        True,
-        False,
-        True,
-    ]
-    # The real ones are found, and each has a command: a file is the CLI's to move.
-    assert "tracker.attachments.download" in _file_operations()
-    assert "tracker.attachments.list" not in _file_operations()
+    methods = (download, upload, get, deferred)
+    assert [_takes_a_file(one) for one in methods] == [False, True, False, False]
+    assert [_gives_a_file(one) for one in methods] == [True, False, False, True]
+    # The real ones are found: an upload may lack a tool, a download may not.
+    assert "tracker.attachments.upload" in _upload_operations()
+    assert "tracker.attachments.download" in _download_operations()
+    assert "tracker.attachments.list" not in _upload_operations() | _download_operations()
+
+
+def _tool_answers(source: str, resource_attr: str) -> dict[str, tuple[set[str], str]]:
+    """Each function of an ``mcp.py``: the ops of ``resource_attr`` it calls, and its return."""
+    return {
+        node.name: (
+            _wrapped_ops_in_source(ast.unparse(node), resource_attr),
+            ast.unparse(node.returns) if node.returns else "",
+        )
+        for node in ast.parse(source).body
+        if isinstance(node, ast.FunctionDef)
+    }
+
+
+def _misserved(answers: dict[str, tuple[set[str], str]], downloads: set[str]) -> list[str]:
+    """The functions that call a download but answer no file, or answer a file for no download."""
+    return sorted(
+        f"{function} -> {returns or 'nothing'}"
+        for function, (ops, returns) in answers.items()
+        if bool(ops & downloads) != (returns == "FileResult")
+    )
+
+
+def test_arch1_a_download_is_served_as_a_file():
+    """A tool that calls a download answers ``FileResult``, and only such a tool does (ARCH-1).
+
+    The file is handed over in the answer (``ycli.yandex.mcp.file_result``), which a client saves
+    or shows, never as base64 in a field of a JSON answer; and since a ``FileResult`` lists no
+    output schema, no other tool may answer one.
+    """
+    downloads = _download_operations()
+    wrong = []
+    for slug, attr, _ops in _resource_operations():
+        mcp_py = YANDEX / slug / attr / "mcp.py"
+        mine = {op.rpartition(".")[2] for op in downloads if op.startswith(f"{slug}.{attr}.")}
+        answers = _tool_answers(mcp_py.read_text(encoding="utf-8"), attr)
+        wrong += [f"{slug}.{attr}: {one}" for one in _misserved(answers, mine)]
+    assert downloads, "no download found: the check reads nothing"
+    assert not wrong, wrong
+
+
+def test_arch1_the_download_check_bites():
+    """Prove-it: base64 in a JSON answer, and a file answered for a read that is no download."""
+    source = (
+        "def download(page_id, client) -> dict:\n"
+        "    return {'data': client.attachments.download(page_id)}\n"
+        "def get(page_id, client) -> FileResult:\n"
+        "    return client.attachments.get(page_id)\n"
+        "def preview(page_id, client) -> FileResult:\n"
+        "    return file_result(client.attachments.preview(page_id))\n"
+    )
+    answers = _tool_answers(source, "attachments")
+    assert answers["download"] == ({"download"}, "dict")
+    assert _misserved(answers, {"download", "preview"}) == ["download -> dict", "get -> FileResult"]
 
 
 def test_arch1_parity_check_bites():

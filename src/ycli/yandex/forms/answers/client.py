@@ -165,7 +165,7 @@ class AnswersClient(Resource):
     def export_download(self, survey_id: str, task_id: str) -> bytes:
         """The exported file's raw bytes, once :meth:`export_results_get` reports it ready.
 
-        Binary payload — SDK and CLI only, never an MCP result.
+        The CLI writes the bytes to a file or stdout; the MCP tool hands it over as a file.
 
         Args:
             survey_id: The form's id.

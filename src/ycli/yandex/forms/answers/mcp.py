@@ -1,8 +1,8 @@
 """Forms answers FastMCP tools (reads + writes, honest hints).
 
-``export`` starts the async export job; polling the result and downloading the exported file
-(a binary payload) stay CLI/SDK-side (``forms answers export --wait``), though the returned
-operation id is also pollable via the generic ``operations_get`` tool.
+``export`` starts the async export job, the generic ``operations_get`` tool polls the operation
+it returns, and ``export_download`` hands the finished file over as a file. The CLI's
+``forms answers export --wait`` does all three in one command.
 """
 
 from typing import Annotated
@@ -26,9 +26,11 @@ from ycli.yandex.forms.dependencies import (
     RO,
     WRITE,
     All,
+    FileResult,
     Next,
     SurveyID,
     app_config,
+    file_result,
     forms_client,
     new_server,
 )
@@ -140,10 +142,33 @@ def export(
     """Start an async export of a form's answers (csv/xlsx); returns the operation to poll.
 
     An empty ``body`` exports every answer as ``xlsx``. Poll the returned ``id`` with
-    ``operations_get`` until the status is terminal; download the finished file with the
-    ``forms answers export --wait`` CLI command (binary payload — not exposed over MCP).
+    ``operations_get`` until the status is terminal; ``answers_export_download`` then hands the
+    finished file over.
     """
     return client.answers.export(survey_id, body)
+
+
+@mcp.tool(
+    name="answers_export_download",
+    annotations={**RO, "title": "Download Forms answers export"},
+)
+def export_download(
+    survey_id: SurveyID,
+    task_id: Annotated[
+        str, Field(description="Id of the export operation, as ``answers_export`` returned it.")
+    ],
+    client: FormsClient = Depends(forms_client),
+    config: AppConfig = Depends(app_config),
+) -> FileResult:
+    """The file of a finished answers export (csv/xlsx), handed over as a file.
+
+    Start it with ``answers_export`` and poll its ``id`` with ``operations_get`` until the status
+    is terminal. A client that takes files from tools saves it where you can open it (Claude
+    Code and Cowork do). A file bigger than ``YCLI__HTTP__MAX_TOOL_FILE_BYTES`` is refused:
+    ``ycli forms answers export-download`` gets it.
+    """
+    data = client.answers.export_download(survey_id, task_id)
+    return file_result(data, limit=config.http.max_tool_file_bytes)
 
 
 @mcp.tool(

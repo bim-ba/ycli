@@ -986,8 +986,9 @@ class EntitiesClient(Resource):
     def attachments_download(self, file_id: str, filename: str) -> bytes:
         r"""Download an attachment's raw bytes (a non-2xx answer raises a typed error).
 
-        Binary output is CLI/SDK-only — never an MCP payload. ``file_id`` and ``filename`` come
-        from :meth:`attachments_list` / :meth:`attachments_get` (the ``id`` and ``name`` fields).
+        The CLI writes the bytes to a file or stdout; the MCP tool hands it over as a file.
+        ``file_id`` and ``filename`` come from :meth:`attachments_list` / :meth:`attachments_get`
+        (the ``id`` and ``name`` fields).
 
         Args:
             file_id: The attachment's id.
