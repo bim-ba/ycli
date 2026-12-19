@@ -1382,7 +1382,7 @@ CASES = [
         "tracker.entities.attachments_download",
         args=("46", "flowers.jpg"),
         cli=["tracker", "entities", "attachments", "download", "46", "flowers.jpg"],
-        mcp=None,
+        mcp=("tracker_entities_attachments_download", {"file_id": "46", "filename": "flowers.jpg"}),
         exchanges=[
             (Sent("GET", "attachments/46/flowers.jpg"), Reply(content=b"\xff\xd8\xff\xe0jpg")),
         ],

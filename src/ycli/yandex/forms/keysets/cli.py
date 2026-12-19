@@ -1,4 +1,4 @@
-"""`forms keysets` commands (reads + writes; download is a binary payload — CLI/SDK only)."""
+"""`forms keysets` commands (reads + writes; download writes the keys to a file or stdout)."""
 
 from typing import Annotated
 

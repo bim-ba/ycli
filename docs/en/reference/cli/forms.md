@@ -1460,6 +1460,7 @@ $ ycli forms answers [OPTIONS] COMMAND [ARGS]...
 * `list`: List a form's responses, filtered...
 * `columns-list`: List the columns the cells of a response...
 * `export`: Export a form's answers (POST...
+* `export-download`: Download a finished answers export to...
 * `integrations-list`: List the integration runs an answer...
 * `delete`: Delete an answer (DELETE...
 * `restore`: Bring a deleted answer back (POST...
@@ -1578,6 +1579,32 @@ $ ycli forms answers export [OPTIONS] SURVEY_ID
 * `--upload-files / --no-upload-files`: Also export uploaded files to Disk.
 * `--wait / --no-wait`: Poll to a terminal status, then download.  [default: wait]
 * `--output TEXT`: Write the exported file here; omit / '-' streams to stdout.
+* `-y, --yes`: Do not ask before an operation that deletes data or grants access.
+* `--dry-run`: Do not send a write: print the request it would send instead. Reads still run, and only the first write of a command is shown. A secret in the body (a password, a token) is printed as ***.
+* `--profile NAME`: Use the credentials saved as this profile (YCLI_PROFILE); the environment's and .env's are then not read. `ycli auth profiles` lists them.
+* `-F, --field TEXT`: Set any field of the request body: key=value, key[sub]=value for a nested one (JSON-coerced; repeatable). key=@FILE (@- for stdin) gives the file's text as it is; a string that starts with @ goes in JSON quotes ('text="@ivan"'). A flag of the command wins over it. Objects merge; a list replaces the one below it. Give a secret from a file, not typed here: a command line stays in the shell history. Write that file with no line break at its end (printf %s 'secret' > file), or the break goes out with the secret.
+* `--body-file FILE`: A JSON object (YAML in a .yaml / .yml file) laid under the request body: -F and the command's flags win over it. Objects merge; a list is replaced, not added to. YAML guesses types (no, 1.10): quote a value meant as text.
+* `--help`: Show this message and exit.
+
+### `ycli forms answers export-download`
+
+Download a finished answers export to --output (or stdout) as raw bytes.
+
+**Usage**:
+
+```console
+$ ycli forms answers export-download [OPTIONS] SURVEY_ID TASK_ID
+```
+
+**Arguments**:
+
+* `SURVEY_ID`: Form id, e.g. 6818ceffe010db4f59d11329.  [required]
+* `TASK_ID`: Id of the export operation, as `export --no-wait` gave it.  [required]
+
+**Options**:
+
+* `--output TEXT`: Write bytes to this path; omit / '-' streams to stdout.
+* `-o, --format [auto|json|yaml|pretty|csv|markdown|ndjson|name]`: Output format (auto = pretty on a TTY, JSON when piped).
 * `-y, --yes`: Do not ask before an operation that deletes data or grants access.
 * `--dry-run`: Do not send a write: print the request it would send instead. Reads still run, and only the first write of a command is shown. A secret in the body (a password, a token) is printed as ***.
 * `--profile NAME`: Use the credentials saved as this profile (YCLI_PROFILE); the environment's and .env's are then not read. `ycli auth profiles` lists them.
@@ -2136,7 +2163,7 @@ $ ycli forms files verify [OPTIONS] SURVEY_ID
 
 ### `ycli forms files download`
 
-Download a stored file's raw bytes to --output (or stdout). Binary is CLI/SDK-only.
+Download a stored file's raw bytes to --output (or stdout).
 
 **Usage**:
 

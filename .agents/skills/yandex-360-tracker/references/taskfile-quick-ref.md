@@ -4,7 +4,7 @@ All commands run via `uv run ycli tracker …`. Run `uv run ycli tracker --help`
 list resources. Reads **and writes** are also exposed as MCP tools named
 `tracker_<resource>_<action>` (e.g. `tracker_issues_get`, `tracker_issues_create`);
 write tools carry `readOnlyHint=False` and explicit destructive hints, and
-`ycli mcp start --read-only` hides them. Binary downloads and `attachments import-for-comment` are CLI/SDK-only.
+`ycli mcp start --read-only` hides them. `attachments import-for-comment` is CLI/SDK-only; a download tool hands its file over as a file.
 
 Replace placeholders (`MYQUEUE`, `MYQUEUE-123`, `EPIC-1`, `<your-login>`) with your
 own queue keys, issue keys, and logins.

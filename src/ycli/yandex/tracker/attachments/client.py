@@ -1,8 +1,8 @@
 """Tracker issue ``/attachments`` client on the httpx2 core: reads, uploads, deletes, downloads.
 
 Every method sends one declaration from :mod:`ycli.yandex.tracker.attachments.endpoints`. The
-downloads return raw ``bytes``, which a JSON MCP result cannot carry, so they stay CLI/SDK-only;
-the uploads take ``bytes`` and reach MCP as base64.
+downloads return raw ``bytes``, which the CLI writes to a file and an MCP tool hands over as a
+file; the uploads take ``bytes`` and reach MCP as base64.
 """
 
 from __future__ import annotations
@@ -38,8 +38,8 @@ class AttachmentsClient(Resource):
     def download(self, issue_key: str, file_id: str, filename: str) -> bytes:
         """Download an attachment's raw bytes (a non-2xx answer raises a typed error).
 
-        Binary output is CLI/SDK-only — never an MCP payload. In the CLI this feeds
-        a ``BinaryResult`` (a file or stdout); the SDK returns the ``bytes``.
+        In the CLI this feeds a ``BinaryResult`` (a file or stdout), and the MCP tool hands it
+        over as a file; the SDK returns the ``bytes``.
 
         Args:
             issue_key: The issue key.
@@ -58,7 +58,7 @@ class AttachmentsClient(Resource):
     def thumbnails_download(self, issue_key: str, file_id: str) -> bytes:
         r"""Download a graphic attachment's preview-thumbnail bytes (a non-2xx answer raises).
 
-        Only graphic files have a thumbnail; CLI/SDK-only, like :meth:`download`.
+        Only graphic files have a thumbnail; served like :meth:`download`.
 
         Args:
             issue_key: The issue key.

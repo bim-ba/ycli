@@ -32,6 +32,7 @@ SRC = Path(__file__).resolve().parents[2] / "src"
 # A pydantic model in ``ycli.yandex`` that is not an ``APIModel``, and why.
 MODEL_BASE_EXCEPTIONS = {
     "ycli.yandex.core.auth._IAMToken": "the core knows no service model; parses the IAM answer",
+    "ycli.yandex.mcp.FileResult": "FastMCP's answer of a tool that hands a file over, no API model",
 }
 
 

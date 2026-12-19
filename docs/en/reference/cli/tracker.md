@@ -3526,7 +3526,7 @@ $ ycli tracker attachments list [OPTIONS] ISSUE
 
 ### `ycli tracker attachments download`
 
-Download an attachment's raw bytes to --output (or stdout). Binary is CLI/SDK-only.
+Download an attachment's raw bytes to --output (or stdout).
 
 **Usage**:
 
@@ -5386,7 +5386,7 @@ $ ycli tracker entities attachments get [OPTIONS] ENTITY_TYPE ID FILE_ID
 
 #### `ycli tracker entities attachments download`
 
-Download an attachment's raw bytes to --output (or stdout). Binary is CLI/SDK-only.
+Download an attachment's raw bytes to --output (or stdout).
 
 **Usage**:
 

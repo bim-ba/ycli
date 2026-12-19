@@ -80,7 +80,7 @@ class AttachmentsClient(Resource):
         Undocumented by Yandex (live OpenAPI only), may change. The bytes are returned as sent.
         For a file with no preview (``has_preview`` is false: not an image, say) the API sends
         ``200 image/png`` with the *base64 text* of a 1-pixel PNG instead of the PNG itself.
-        Binary payload — SDK/CLI only.
+        The CLI writes the bytes to a file or stdout; the MCP tool hands it over as a file.
 
         Args:
             page_id: The page's id.
@@ -98,7 +98,8 @@ class AttachmentsClient(Resource):
     def download(self, page_id: int, file_id: int) -> bytes:
         """``GET /pages/{id}/attachments/{file_id}/download`` → the file's raw bytes.
 
-        Binary payload — SDK/CLI only (never MCP: base64 blobs are not an agent payload).
+        The CLI writes the bytes to a file or stdout; the MCP tool hands it over as a file,
+        named and typed as the API sent it.
 
         Args:
             page_id: The page's id.
@@ -117,7 +118,8 @@ class AttachmentsClient(Resource):
         """``GET /pages/attachments/download_by_url?url=`` → the file's raw bytes.
 
         Addresses a file by the ``<page-slug>/.files/<filename>`` URL instead of its numeric
-        id; follows page redirects server-side. Binary payload — SDK/CLI only.
+        id; follows page redirects server-side. The CLI writes the bytes to a file or stdout;
+        the MCP tool hands it over as a file.
 
         Args:
             url: The file's ``<page-slug>/.files/<filename>`` URL; the ``download_url`` of an

@@ -77,7 +77,10 @@ CASES = [
         args=("a/b/cv.txt",),
         kwargs={"download": True, "file_hash": "h4sh"},
         cli=["forms", "files", "download", "--path", "a/b/cv.txt", "--download", "--hash", "h4sh"],
-        mcp=None,
+        mcp=(
+            "forms_files_download",
+            {"path": "a/b/cv.txt", "download": True, "file_hash": "h4sh"},
+        ),
         exchanges=[
             (
                 Sent("GET", "files", {"path": "a/b/cv.txt", "download": "true", "hash": "h4sh"}),

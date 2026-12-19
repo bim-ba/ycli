@@ -1,21 +1,55 @@
-"""Wiki MCP behaviour a contract case cannot express: what is never exposed."""
+"""Wiki MCP behaviour a contract case cannot express: how a download is handed over."""
 
+import base64
+
+import pytest
 from fastmcp import Client
+from fastmcp.exceptions import ToolError
 
 from tests.full_server import mcp
+from tests.hosts import WIKI_BASE as BASE
+
+PDF = b"%PDF-1.7 protocol"
+# What Wiki sends with an attachment: its type, and its Cyrillic name in RFC 5987 form.
+SENT = {
+    "Content-Type": "application/pdf",
+    "Content-Disposition": "attachment; "
+    "filename*=UTF-8''%D0%BF%D1%80%D0%BE%D1%82%D0%BE%D0%BA%D0%BE%D0%BB.pdf",
+}
 
 
-async def test_no_tool_returns_attachment_bytes():
-    """Downloads and previews are CLI/SDK only; uploads take base64 in, nothing binary comes out."""
+async def test_a_download_names_the_file_as_the_api_sent_it(api):
+    api.add("GET", f"{BASE}/pages/7/attachments/9/download", content=PDF, headers=SENT)
     async with Client(mcp) as client:
-        names = {tool.name for tool in await client.list_tools()}
-    assert not any(
-        name.startswith("wiki_") and ("download" in name or "preview" in name) for name in names
+        result = await client.call_tool("wiki_attachments_download", {"page_id": 7, "file_id": 9})
+    line, file = result.content
+    named = f"протокол.pdf (application/pdf, {len(PDF)} bytes)"
+    assert line.text == f"{named} is attached to this answer."
+    assert (file.type, file.resource.mime_type) == ("resource", "application/pdf")
+    assert base64.b64decode(file.resource.blob) == PDF
+
+
+async def test_a_missing_preview_is_not_handed_over_as_an_image(api):
+    """Wiki labels the placeholder ``image/png`` while its body is base64 text: no image."""
+    placeholder = base64.b64encode(b"\x89PNG\r\n\x1a\n1px")
+    api.add(
+        "GET",
+        f"{BASE}/pages/7/attachments/9/preview",
+        content=placeholder,
+        headers={"Content-Type": "image/png"},
     )
-    assert {name for name in names if name.startswith("wiki_attachments_")} == {
-        "wiki_attachments_list",
-        "wiki_attachments_get",
-        "wiki_attachments_attach",
-        "wiki_attachments_upload",
-        "wiki_attachments_delete",
-    }
+    async with Client(mcp) as client:
+        result = await client.call_tool(
+            "wiki_attachments_previews_download", {"page_id": 7, "file_id": 9}
+        )
+    line, file = result.content
+    assert line.text.startswith("file (application/octet-stream, ")
+    assert (file.type, file.resource.mime_type) == ("resource", "application/octet-stream")
+
+
+async def test_a_file_bigger_than_the_setting_is_refused(api, monkeypatch):
+    monkeypatch.setenv("YCLI__HTTP__MAX_TOOL_FILE_BYTES", str(len(PDF) - 1))
+    api.add("GET", f"{BASE}/pages/7/attachments/9/download", content=PDF, headers=SENT)
+    async with Client(mcp) as client:
+        with pytest.raises(ToolError, match=r"YCLI__HTTP__MAX_TOOL_FILE_BYTES\): download it"):
+            await client.call_tool("wiki_attachments_download", {"page_id": 7, "file_id": 9})

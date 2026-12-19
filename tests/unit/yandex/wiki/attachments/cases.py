@@ -79,7 +79,7 @@ CASES = [
         "wiki.attachments.previews_download",
         args=(5608, 5622),
         cli=["wiki", "attachments", "previews-download", "5608", "5622"],
-        mcp=None,
+        mcp=("wiki_attachments_previews_download", {"page_id": 5608, "file_id": 5622}),
         exchanges=[
             (
                 Sent("GET", "pages/5608/attachments/5622/preview"),
@@ -91,7 +91,7 @@ CASES = [
         "wiki.attachments.download",
         args=(5603, 5613),
         cli=["wiki", "attachments", "download", "5603", "5613"],
-        mcp=None,
+        mcp=("wiki_attachments_download", {"page_id": 5603, "file_id": 5613}),
         exchanges=[
             (
                 Sent("GET", "pages/5603/attachments/5613/download"),
@@ -103,7 +103,7 @@ CASES = [
         "wiki.attachments.download_by_url",
         args=("eng/specs/.files/spec.pdf",),
         cli=["wiki", "attachments", "download-by-url", "eng/specs/.files/spec.pdf"],
-        mcp=None,
+        mcp=("wiki_attachments_download_by_url", {"url": "eng/specs/.files/spec.pdf"}),
         exchanges=[
             (
                 Sent(
@@ -120,7 +120,7 @@ CASES = [
         "wiki.attachments.download_by_url",
         args=("/ops/runbook/.files/plan.txt",),
         cli=["wiki", "attachments", "download-by-url", "/ops/runbook/.files/plan.txt"],
-        mcp=None,
+        mcp=("wiki_attachments_download_by_url", {"url": "/ops/runbook/.files/plan.txt"}),
         exchanges=[
             (
                 Sent(

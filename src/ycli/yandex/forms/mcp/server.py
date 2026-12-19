@@ -26,8 +26,8 @@ mcp = new_server(
         "Yandex Forms — reads and writes. Reference a survey by id: surveys_list enumerates "
         "them, questions_list / answers_list drill into one. Write tools (create / update / "
         "delete / publish / submit / export / move) carry the 'write' tag and honest "
-        "destructive/idempotent hints; binary endpoints (file & image upload, downloads) stay "
-        "CLI/SDK-only."
+        "destructive/idempotent hints; a download hands its file over as a file, and the "
+        "uploads of a local file (files, images, subscription attachments) are CLI/SDK-only."
     ),
 )
 mcp.mount(me_mcp)

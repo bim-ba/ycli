@@ -21,9 +21,10 @@ from __future__ import annotations
 
 import enum
 from dataclasses import KW_ONLY, dataclass, field
+from email.message import Message
 from functools import cache
 from http import HTTPMethod
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any, Self, cast
 from urllib.parse import quote, unquote
 
 from pydantic import TypeAdapter, ValidationError
@@ -47,6 +48,74 @@ class Effect(enum.StrEnum):
     WRITE = "write"
     IDEMPOTENT_WRITE = "idempotent_write"
     DESTRUCTIVE = "destructive"
+
+
+class Download(bytes):
+    """The bytes of a file the API sent, with the type and the name its headers give.
+
+    To whoever reads them as bytes they are just that: the CLI writes them as they are, and the
+    SDK returns them where its method says ``-> bytes``. A tool that hands the file over reads
+    the two headers too, so its answer can name the file without asking the API again.
+
+    Examples:
+        >>> file = Download(b"%PDF-1.7", content_type="application/pdf", filename="spec.pdf")
+        >>> file, file.content_type, file.filename
+        (b'%PDF-1.7', 'application/pdf', 'spec.pdf')
+    """
+
+    content_type: str | None
+    filename: str | None
+
+    def __new__(
+        cls, content: bytes, *, content_type: str | None = None, filename: str | None = None
+    ) -> Self:
+        """The bytes, and what the response said of them.
+
+        Args:
+            content: The file's bytes.
+            content_type: The media type, without its parameters; ``None`` when not sent.
+            filename: The file's name; ``None`` when not sent.
+
+        Returns:
+            The bytes with the two values beside them.
+        """
+        file = super().__new__(cls, content)
+        file.content_type = content_type
+        file.filename = filename
+        return file
+
+    @classmethod
+    def of(cls, response: httpx2.Response) -> Self:
+        """The body of ``response`` with the media type and the file name its headers give.
+
+        The type is ``Content-Type`` without its parameters; the name comes from
+        ``Content-Disposition``, its ``filename*`` (RFC 5987: Wiki sends a Cyrillic name so)
+        before its ``filename``.
+
+        Args:
+            response: A response whose body is a file.
+
+        Returns:
+            The file's bytes, its type and its name (``None`` for a header not sent).
+
+        Examples:
+            >>> import httpx2
+            >>> headers = {
+            ...     "Content-Type": "application/pdf; charset=binary",
+            ...     "Content-Disposition": "attachment; filename*=UTF-8''r%C3%A9sum%C3%A9.pdf",
+            ... }
+            >>> file = Download.of(httpx2.Response(200, content=b"%PDF", headers=headers))
+            >>> file.content_type, file.filename
+            ('application/pdf', 'résumé.pdf')
+            >>> Download.of(httpx2.Response(200, content=b"raw")).filename is None
+            True
+        """
+        disposition = Message()
+        disposition["content-disposition"] = response.headers.get("content-disposition", "")
+        media_type = response.headers.get("content-type", "").partition(";")[0].strip().lower()
+        return cls(
+            response.content, content_type=media_type or None, filename=disposition.get_filename()
+        )
 
 
 # A request carries the endpoint it was built from, and every page of a listing the listing.
@@ -221,7 +290,7 @@ class Endpoint[T]:
         if self.parser is None and self.response_type is None:
             return cast("T", None)
         if self.parser is None and self.response_type is bytes:
-            return cast("T", response.content)
+            return cast("T", Download.of(response))
         try:
             if self.parser is not None:
                 return self.parser(response)

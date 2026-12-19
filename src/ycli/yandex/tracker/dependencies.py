@@ -13,9 +13,11 @@ from ycli.yandex.mcp import (
     WRITE_IDEMPOTENT,
     WRITE_TAG,
     All,
+    FileResult,
     Next,
     app_config,
     client_provider,
+    file_result,
     new_server,
 )
 from ycli.yandex.tracker.client import TrackerClient
@@ -77,6 +79,7 @@ __all__ = [
     "ChecklistItemID",
     "ColumnID",
     "CommentID",
+    "FileResult",
     "IssueKey",
     "MacroID",
     "Next",
@@ -85,6 +88,7 @@ __all__ = [
     "Version",
     "WorklogRecordID",
     "app_config",
+    "file_result",
     "new_server",
     "tracker_client",
 ]
