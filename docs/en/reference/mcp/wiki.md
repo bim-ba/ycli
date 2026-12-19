@@ -465,14 +465,16 @@ preview.
 
 An attachment of a Wiki page, handed over as a file (an image as an image).
 
-A client that takes files from tools saves it where you can open it (Claude Code and Cowork
-do); a line before it names the file, its type and size. A file bigger than
-``YCLI__HTTP__MAX_TOOL_FILE_BYTES`` is refused: ``ycli wiki attachments download`` gets it.
+A client that takes files from tools saves it where you can open it (Claude Code and Cowork do);
+a line before it names the file, its type and size. A file bigger than one answer carries
+(``YCLI__HTTP__MAX_TOOL_FILE_BYTES``) comes in parts: the answer to part 1 says how many,
+``part`` asks for each of the others, and you join them in order.
 
 | Parameter | Type | Required | Description |
 |---|---|:---:|---|
 | `page_id` | integer | yes | Numeric id of the page the file is attached to. |
 | `file_id` | integer | yes | Numeric id of the attachment. |
+| `part` | integer or null |  | Which part of a file bigger than one answer carries (YCLI__HTTP__MAX_TOOL_FILE_BYTES) to hand over, from 1; omitted means 1. The answer to part 1 says how many parts there are. |
 
 ## `wiki_attachments_download_by_url`
 
@@ -480,14 +482,16 @@ do); a line before it names the file, its type and size. A file bigger than
 
 The file a page-slug URL names, handed over as a file (an image as an image).
 
-The ``.files/`` links in a page's content name its attachments so, without their ids, and
-the ``url`` of a search hit of type ``file`` goes here as it is. A client that takes files
-from tools saves it where you can open it (Claude Code and Cowork do). A file bigger than
-``YCLI__HTTP__MAX_TOOL_FILE_BYTES`` is refused: the CLI gets it.
+The ``.files/`` links in a page's content name its attachments so, without their ids, and the
+``url`` of a search hit of type ``file`` goes here as it is. A client that takes files from
+tools saves it where you can open it (Claude Code and Cowork do). A file bigger than one answer
+carries (``YCLI__HTTP__MAX_TOOL_FILE_BYTES``) comes in parts: the answer to part 1 says how
+many, ``part`` asks for each of the others, and you join them in order.
 
 | Parameter | Type | Required | Description |
 |---|---|:---:|---|
 | `url` | string | yes | Page-slug URL: ``<slug>/.files/<filename>``, an attachment's ``download_url``, or the ``url`` of a ``pages_search`` hit of type ``file``. |
+| `part` | integer or null |  | Which part of a file bigger than one answer carries (YCLI__HTTP__MAX_TOOL_FILE_BYTES) to hand over, from 1; omitted means 1. The answer to part 1 says how many parts there are. |
 
 ## `wiki_attachments_previews_download`
 
@@ -502,6 +506,7 @@ the API sends a placeholder that is not an image, handed over as a file of unkno
 |---|---|:---:|---|
 | `page_id` | integer | yes | Numeric id of the page the file is attached to. |
 | `file_id` | integer | yes | Numeric id of the attachment. |
+| `part` | integer or null |  | Which part of a file bigger than one answer carries (YCLI__HTTP__MAX_TOOL_FILE_BYTES) to hand over, from 1; omitted means 1. The answer to part 1 says how many parts there are. |
 
 ## `wiki_attachments_attach`
 

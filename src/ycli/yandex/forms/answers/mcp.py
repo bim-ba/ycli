@@ -28,9 +28,11 @@ from ycli.yandex.forms.dependencies import (
     All,
     FileResult,
     Next,
+    Part,
     SurveyID,
     app_config,
     file_result,
+    for_part,
     forms_client,
     new_server,
 )
@@ -157,18 +159,21 @@ def export_download(
     task_id: Annotated[
         str, Field(description="Id of the export operation, as ``answers_export`` returned it.")
     ],
+    part: Part = None,
     client: FormsClient = Depends(forms_client),
     config: AppConfig = Depends(app_config),
 ) -> FileResult:
     """The file of a finished answers export (csv/xlsx), handed over as a file.
 
-    Start it with ``answers_export`` and poll its ``id`` with ``operations_get`` until the status
-    is terminal. A client that takes files from tools saves it where you can open it (Claude
-    Code and Cowork do). A file bigger than ``YCLI__HTTP__MAX_TOOL_FILE_BYTES`` is refused:
-    ``ycli forms answers export-download`` gets it.
+    Start it with ``answers_export`` and poll its ``id`` with ``operations_get`` until the status is
+    terminal. A client that takes files from tools saves it where you can open it (Claude Code and
+    Cowork do). A file bigger than one answer carries (``YCLI__HTTP__MAX_TOOL_FILE_BYTES``) comes in
+    parts: the answer to part 1 says how many, ``part`` asks for each of the others, and you join
+    them in order.
     """
-    data = client.answers.export_download(survey_id, task_id)
-    return file_result(data, limit=config.http.max_tool_file_bytes)
+    limit = config.http.max_tool_file_bytes
+    data = for_part(client, part, limit).answers.export_download(survey_id, task_id)
+    return file_result(data, limit=limit, part=part)
 
 
 @mcp.tool(

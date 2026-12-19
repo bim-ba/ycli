@@ -107,8 +107,10 @@ program stays a test.
   of a download (a client method `-> bytes`) answers `FileResult`: the file itself, built by
   `ycli.yandex.mcp.file_result` (an image a model reads as an image block, any other file as an
   embedded resource with its type), which a client that takes files from tools saves where the
-  agent opens it (Claude Code and Cowork do), up to `YCLI__HTTP__MAX_TOOL_FILE_BYTES`. No other
-  tool answers one: `test_arch1_a_download_is_served_as_a_file` reads both ways. A server has no
+  agent opens it (Claude Code and Cowork do); a file bigger than `YCLI__HTTP__MAX_TOOL_FILE_BYTES`
+  comes in parts of that size, each asked for by the tool's `part` (an HTTP `Range`), which the
+  agent joins. No other tool answers one, and every one takes `part`:
+  `test_arch1_a_download_is_served_as_a_file` reads both ways. A server has no
   disk of the caller, so a client method that takes the bytes of a file (a `bytes` argument:
   the check reads the signature, so no marker says it) may lack a tool, though an upload that
   takes base64 is a tool like any other; and `ycli sync`, which reads and writes the caller's

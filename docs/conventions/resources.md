@@ -341,8 +341,14 @@ WebP, told by its first bytes) comes as an image block; any other file as an emb
 with the type and name the API sent (`Download`, a `bytes` the core reads `Content-Type` and
 `Content-Disposition` into), which a client that takes files from tools saves where the agent
 opens it (Claude Code and Cowork do; Claude Desktop's chat takes only the image). A text line
-naming the file comes first. A file over `YCLI__HTTP__MAX_TOOL_FILE_BYTES` is refused, naming
-the setting and the CLI. No base64 in a JSON field: a model cannot read a file from it.
+naming the file comes first. A file over `YCLI__HTTP__MAX_TOOL_FILE_BYTES` comes in parts of
+that size, each a file of no type: the tool takes `part` (the shared `Part`), and `for_part`
+asks every part, the first too, for its own bytes alone (`with_options(byte_range=...)`, an
+HTTP `Range`), so no call moves more than one part: a big file never sits whole in memory, and
+no call outlasts a client's time limit for a tool (60 s is reported for Claude Desktop). A file
+that fits one answer comes whole in its first part; a range that nothing satisfies (`416`, an
+empty file) is asked again whole. The line before a part says how many there are and that the
+agent joins them in order. No base64 in a JSON field: a model cannot read a file from it.
 
 ```python
 @mcp.tool(
@@ -352,12 +358,14 @@ the setting and the CLI. No base64 in a JSON field: a model cannot read a file f
 def download(
     page_id: PageID,
     file_id: Annotated[int, Field(description="Numeric id of the attachment.")],
+    part: Part = None,
     client: WikiClient = Depends(wiki_client),
     config: AppConfig = Depends(app_config),
 ) -> FileResult:
     """An attachment of a Wiki page, handed over as a file (an image as an image)."""
-    data = client.attachments.download(page_id=page_id, file_id=file_id)
-    return file_result(data, limit=config.http.max_tool_file_bytes)
+    limit = config.http.max_tool_file_bytes
+    data = for_part(client, part, limit).attachments.download(page_id=page_id, file_id=file_id)
+    return file_result(data, limit=limit, part=part)
 ```
 
 Uploads ship as MCP tools only in base64 form (pydantic `Base64Bytes` input — see

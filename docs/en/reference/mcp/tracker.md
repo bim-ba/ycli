@@ -1599,15 +1599,17 @@ One attachment's metadata (name, size, MIME type, uploader, download URL).
 
 An attachment of a Tracker issue, handed over as a file (an image as an image).
 
-A client that takes files from tools saves it where you can open it (Claude Code and Cowork
-do); a line before it names the file, its type and size. A file bigger than
-``YCLI__HTTP__MAX_TOOL_FILE_BYTES`` is refused: ``ycli tracker attachments download`` gets it.
+A client that takes files from tools saves it where you can open it (Claude Code and Cowork do);
+a line before it names the file, its type and size. A file bigger than one answer carries
+(``YCLI__HTTP__MAX_TOOL_FILE_BYTES``) comes in parts: the answer to part 1 says how many,
+``part`` asks for each of the others, and you join them in order.
 
 | Parameter | Type | Required | Description |
 |---|---|:---:|---|
 | `issue_key` | string | yes | Issue key or id, e.g. ``JUNE-2``. |
 | `file_id` | string | yes | Attachment file id, from ``attachments_list``. |
 | `filename` | string | yes | Attachment file name, from ``attachments_list``. |
+| `part` | integer or null |  | Which part of a file bigger than one answer carries (YCLI__HTTP__MAX_TOOL_FILE_BYTES) to hand over, from 1; omitted means 1. The answer to part 1 says how many parts there are. |
 
 ## `tracker_attachments_thumbnails_download`
 
@@ -1621,6 +1623,7 @@ Only a graphic file has a thumbnail; ``attachments_download`` hands over the fil
 |---|---|:---:|---|
 | `issue_key` | string | yes | Issue key or id, e.g. ``JUNE-2``. |
 | `file_id` | string | yes | Attachment file id, from ``attachments_list``. |
+| `part` | integer or null |  | Which part of a file bigger than one answer carries (YCLI__HTTP__MAX_TOOL_FILE_BYTES) to hand over, from 1; omitted means 1. The answer to part 1 says how many parts there are. |
 
 ## `tracker_attachments_delete`
 
@@ -2157,15 +2160,17 @@ One attachment's metadata (name, size, MIME type, download URL).
 
 An attachment of an entity, handed over as a file (an image as an image).
 
-``file_id`` and ``filename`` are the ``id`` and ``name`` from ``entities_attachments_list``.
-A client that takes files from tools saves it where you can open it (Claude Code and Cowork
-do); a line before it names the file, its type and size. A file bigger than
-``YCLI__HTTP__MAX_TOOL_FILE_BYTES`` is refused: the CLI downloads it.
+``file_id`` and ``filename`` are the ``id`` and ``name`` from ``entities_attachments_list``. A
+client that takes files from tools saves it where you can open it (Claude Code and Cowork do); a
+line before it names the file, its type and size. A file bigger than one answer carries
+(``YCLI__HTTP__MAX_TOOL_FILE_BYTES``) comes in parts: the answer to part 1 says how many,
+``part`` asks for each of the others, and you join them in order.
 
 | Parameter | Type | Required | Description |
 |---|---|:---:|---|
 | `file_id` | string | yes | Attachment file id. |
 | `filename` | string | yes | Attachment file name. |
+| `part` | integer or null |  | Which part of a file bigger than one answer carries (YCLI__HTTP__MAX_TOOL_FILE_BYTES) to hand over, from 1; omitted means 1. The answer to part 1 says how many parts there are. |
 
 ## `tracker_entities_bulk_get`
 

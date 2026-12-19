@@ -10,7 +10,13 @@ from pydantic import SecretStr
 from tests.mock_api import MockAPI
 from ycli.settings import HTTPConfig
 from ycli.yandex.core.auth import OAuthTokenAuth
-from ycli.yandex.core.endpoint import ENDPOINT_EXTENSION, PAGED_EXTENSION, Endpoint, Paged
+from ycli.yandex.core.endpoint import (
+    ENDPOINT_EXTENSION,
+    PAGED_EXTENSION,
+    Download,
+    Endpoint,
+    Paged,
+)
 from ycli.yandex.core.guard import RequestPlanned
 from ycli.yandex.core.pagination import CursorPagination, PageNumberPagination
 from ycli.yandex.core.profile import ServiceProfile
@@ -25,6 +31,7 @@ from ycli.yandex.errors import (
     YandexAuthError,
     YandexClientError,
     YandexConnectionError,
+    YandexError,
     YandexNotFoundError,
     YandexRateLimitError,
     YandexServerError,
@@ -501,4 +508,88 @@ async def test_an_asynchronous_session_takes_the_same_options():
     await view.send(Endpoint(HTTPMethod.GET, "items", list[int]))
     assert [call.method for call in api.calls] == ["GET"]
     assert api.calls[0].extensions["timeout"]["connect"] == 5
+    await session.aclose()
+
+
+def test_a_byte_range_asks_a_download_for_those_bytes_only():
+    api = MockAPI()
+    part = {"Content-Range": "bytes 2-4/9"}
+    api.add("GET", f"{URL}/file", status=206, content=b"cde", headers=part)
+    api.add("GET", URL, json=[1])
+    view = _session(api).with_options(byte_range=(2, 4))
+    sent = view.send(Endpoint(HTTPMethod.GET, "items/file", bytes))
+    view.send(Endpoint(HTTPMethod.GET, "items", list[int]))  # not a download: sent as it is
+    assert isinstance(sent, Download)
+    assert (sent, sent.start, sent.total) == (b"cde", 2, 9)
+    assert [call.headers.get("Range") for call in api.calls] == ["bytes=2-4", None]
+
+
+async def test_an_asynchronous_session_asks_for_a_byte_range_too():
+    api = MockAPI()
+    part = {"Content-Range": "bytes 2-4/*"}
+    api.add("GET", f"{URL}/file", status=206, content=b"cde", headers=part)
+    session = connect_async(PROFILE, auth=OAuthTokenAuth(SecretStr("t")), transport=api.transport())
+    view = session.with_options(byte_range=(2, 4))
+    sent = await view.send(Endpoint(HTTPMethod.GET, "items/file", bytes))
+    assert isinstance(sent, Download)
+    assert (sent.start, sent.total) == (2, 5)  # a size the server does not know: what came ends it
+    assert api.calls[0].headers["Range"] == "bytes=2-4"
+    await session.aclose()
+
+
+@pytest.mark.parametrize("byte_range", [(-1, 3), (5, 4)])
+def test_a_byte_range_counts_from_0_up(byte_range):
+    with pytest.raises(ValueError, match="byte_range must count from 0 up"):
+        _session(MockAPI()).with_options(byte_range=byte_range)
+
+
+def test_a_range_nothing_in_the_file_satisfies_is_asked_again_whole():
+    """An empty file, or a part past its end: ``416``, so the download is sent without a range."""
+    api = MockAPI()
+    api.add("GET", f"{URL}/file", status=416)
+    api.add("GET", f"{URL}/file", content=b"whole")
+    sent = (
+        _session(api)
+        .with_options(byte_range=(5, 9))
+        .send(Endpoint(HTTPMethod.GET, "items/file", bytes))
+    )
+    assert sent == b"whole"
+    assert [call.headers.get("Range") for call in api.calls] == ["bytes=5-9", None]
+
+
+async def test_an_asynchronous_session_asks_again_whole_too():
+    api = MockAPI()
+    api.add("GET", f"{URL}/file", status=416)
+    api.add("GET", f"{URL}/file", content=b"whole")
+    session = connect_async(PROFILE, auth=OAuthTokenAuth(SecretStr("t")), transport=api.transport())
+    view = session.with_options(byte_range=(5, 9))
+    assert await view.send(Endpoint(HTTPMethod.GET, "items/file", bytes)) == b"whole"
+    assert [call.headers.get("Range") for call in api.calls] == ["bytes=5-9", None]
+    await session.aclose()
+
+
+@pytest.mark.parametrize(
+    ("byte_range", "path", "answer"),
+    [
+        (None, "items/file", bytes),  # a download that asked for no range
+        ((5, 9), "items", list[int]),  # a read, which a range does not touch
+    ],
+)
+def test_a_416_is_the_apis_answer_where_no_range_was_asked(byte_range, path, answer):
+    """Only a download that asked for a range is asked again; any other 416 is the API's."""
+    api = MockAPI()
+    api.add("GET", f"https://api.test/v1/{path}", status=416)
+    view = _session(api).with_options(byte_range=byte_range)
+    with pytest.raises(YandexError):
+        view.send(Endpoint(HTTPMethod.GET, path, answer))
+    assert len(api.calls) == 1
+
+
+async def test_an_asynchronous_416_without_a_range_is_an_error():
+    api = MockAPI()
+    api.add("GET", f"{URL}/file", status=416)
+    session = connect_async(PROFILE, auth=OAuthTokenAuth(SecretStr("t")), transport=api.transport())
+    with pytest.raises(YandexError):
+        await session.send(Endpoint(HTTPMethod.GET, "items/file", bytes))
+    assert len(api.calls) == 1
     await session.aclose()

@@ -134,8 +134,9 @@ semantics, a service ycli does not wrap yet), read the official docs directly, a
   it is refused by name). `all=true` returns everything at once and can overflow the context.
   On the CLI the same three are `--limit`, `--all` and `--next`.
 - **Downloads hand over files** — an attachment/export/keyset download tool answers the file
-  itself (an image as an image) up to `YCLI__HTTP__MAX_TOOL_FILE_BYTES`; a bigger file is the
-  CLI's (`ycli … download --output`).
+  itself (an image as an image). A file bigger than `YCLI__HTTP__MAX_TOOL_FILE_BYTES` comes in
+  parts: the first answer says how many, `part` asks for each of the others, and the agent joins
+  them in order.
 - **One token, three services** — the same OAuth token works for Tracker, Wiki, and Forms
   provided it carries the needed scopes (Forms needs `forms:read` / `forms:write`; MCP
   writes need the write scopes too).

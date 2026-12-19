@@ -15,9 +15,11 @@ from ycli.yandex.mcp import (
     All,
     FileResult,
     Next,
+    Part,
     app_config,
     client_provider,
     file_result,
+    for_part,
     new_server,
 )
 from ycli.yandex.tracker.client import TrackerClient
@@ -83,12 +85,14 @@ __all__ = [
     "IssueKey",
     "MacroID",
     "Next",
+    "Part",
     "QueueID",
     "SprintID",
     "Version",
     "WorklogRecordID",
     "app_config",
     "file_result",
+    "for_part",
     "new_server",
     "tracker_client",
 ]

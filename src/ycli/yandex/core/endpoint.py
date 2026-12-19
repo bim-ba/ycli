@@ -20,6 +20,7 @@ Examples:
 from __future__ import annotations
 
 import enum
+import re
 from dataclasses import KW_ONLY, dataclass, field
 from email.message import Message
 from functools import cache
@@ -51,37 +52,50 @@ class Effect(enum.StrEnum):
 
 
 class Download(bytes):
-    """The bytes of a file the API sent, with the type and the name its headers give.
+    """The bytes of a file the API sent, with what its headers say of them.
 
     To whoever reads them as bytes they are just that: the CLI writes them as they are, and the
     SDK returns them where its method says ``-> bytes``. A tool that hands the file over reads
-    the two headers too, so its answer can name the file without asking the API again.
+    the headers too, so its answer can name the file without asking the API again, and a part of
+    a file (``with_options(byte_range=...)``) knows where it starts and how big the whole is.
 
     Examples:
         >>> file = Download(b"%PDF-1.7", content_type="application/pdf", filename="spec.pdf")
-        >>> file, file.content_type, file.filename
-        (b'%PDF-1.7', 'application/pdf', 'spec.pdf')
+        >>> file, file.content_type, file.filename, file.start, file.total
+        (b'%PDF-1.7', 'application/pdf', 'spec.pdf', 0, 8)
     """
 
     content_type: str | None
     filename: str | None
+    start: int
+    total: int
 
     def __new__(
-        cls, content: bytes, *, content_type: str | None = None, filename: str | None = None
+        cls,
+        content: bytes,
+        *,
+        content_type: str | None = None,
+        filename: str | None = None,
+        start: int = 0,
+        total: int | None = None,
     ) -> Self:
         """The bytes, and what the response said of them.
 
         Args:
-            content: The file's bytes.
+            content: The file's bytes, or the part of them that was asked for.
             content_type: The media type, without its parameters; ``None`` when not sent.
             filename: The file's name; ``None`` when not sent.
+            start: Where these bytes start in the file: ``0`` for the whole of it.
+            total: The size of the whole file; ``None`` when these bytes reach its end.
 
         Returns:
-            The bytes with the two values beside them.
+            The bytes with those values beside them.
         """
         file = super().__new__(cls, content)
         file.content_type = content_type
         file.filename = filename
+        file.start = start
+        file.total = start + len(content) if total is None else total
         return file
 
     @classmethod
@@ -90,7 +104,8 @@ class Download(bytes):
 
         The type is ``Content-Type`` without its parameters; the name comes from
         ``Content-Disposition``, its ``filename*`` (RFC 5987: Wiki sends a Cyrillic name so)
-        before its ``filename``.
+        before its ``filename``; a part of the file (``206``) says where it starts and the size
+        of the whole in ``Content-Range``.
 
         Args:
             response: A response whose body is a file.
@@ -109,13 +124,27 @@ class Download(bytes):
             ('application/pdf', 'résumé.pdf')
             >>> Download.of(httpx2.Response(200, content=b"raw")).filename is None
             True
+            >>> part = Download.of(
+            ...     httpx2.Response(206, content=b"DF", headers={"Content-Range": "bytes 1-2/8"})
+            ... )
+            >>> part, part.start, part.total
+            (b'DF', 1, 8)
         """
         disposition = Message()
         disposition["content-disposition"] = response.headers.get("content-disposition", "")
         media_type = response.headers.get("content-type", "").partition(";")[0].strip().lower()
+        sent = _CONTENT_RANGE.fullmatch(response.headers.get("content-range", "").strip())
         return cls(
-            response.content, content_type=media_type or None, filename=disposition.get_filename()
+            response.content,
+            content_type=media_type or None,
+            filename=disposition.get_filename(),
+            start=int(sent["start"]) if sent else 0,
+            total=int(sent["total"]) if sent and sent["total"] != "*" else None,
         )
+
+
+# What a server says of the part of a file it sent: ``bytes 0-99/94373`` (``*``: size unknown).
+_CONTENT_RANGE = re.compile(r"bytes (?P<start>\d+)-\d+/(?P<total>\d+|\*)")
 
 
 # A request carries the endpoint it was built from, and every page of a listing the listing.

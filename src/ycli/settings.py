@@ -126,9 +126,9 @@ class HTTPConfig(BaseModel):
     max_items: PositiveInt = 500
     # What a tool gives when no `limit` is asked: its answer is read whole into a context.
     max_tool_items: PositiveInt = 50
-    # The largest file a tool hands over in its answer; a bigger one is the CLI's to download.
-    # Claude Cowork closes the connection on a tool answer over 16 MiB, which a file reaches at
-    # about 12.58 MB as base64 (measured 2026-12-19); 12 MB leaves room for the rest of it.
+    # The most bytes of a file a tool hands over in one answer; a bigger file comes in parts of
+    # this size. Claude Cowork closes the connection on a tool answer over 16 MiB, which a file
+    # reaches at about 12.58 MB as base64 (measured 2026-12-19); 12 MB leaves room for the rest.
     max_tool_file_bytes: PositiveInt = 12_000_000
     # A listing that never ends by itself stops after this many pages.
     max_pages: PositiveInt = 1000

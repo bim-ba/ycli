@@ -17,8 +17,10 @@ from ycli.yandex.forms.dependencies import (
     WRITE,
     WRITE_IDEMPOTENT,
     FileResult,
+    Part,
     app_config,
     file_result,
+    for_part,
     forms_client,
     new_server,
 )
@@ -61,17 +63,20 @@ def get(
 def download(
     survey_id: Annotated[str, Field(description="Form id (24-char hex) the key set belongs to.")],
     keyset_id: Annotated[int, Field(description="Key set id (integer) from ``keysets_list``.")],
+    part: Part = None,
     client: FormsClient = Depends(forms_client),
     config: AppConfig = Depends(app_config),
 ) -> FileResult:
     """The keys of a key set, handed over as a file.
 
-    A client that takes files from tools saves it where you can open it (Claude Code and Cowork
-    do); a line before it names the file, its type and size. A file bigger than
-    ``YCLI__HTTP__MAX_TOOL_FILE_BYTES`` is refused: ``ycli forms keysets download`` gets it.
+    A client that takes files from tools saves it where you can open it (Claude Code and Cowork do);
+    a line before it names the file, its type and size. A file bigger than one answer carries
+    (``YCLI__HTTP__MAX_TOOL_FILE_BYTES``) comes in parts: the answer to part 1 says how many,
+    ``part`` asks for each of the others, and you join them in order.
     """
-    data = client.keysets.download(survey_id, keyset_id)
-    return file_result(data, limit=config.http.max_tool_file_bytes)
+    limit = config.http.max_tool_file_bytes
+    data = for_part(client, part, limit).keysets.download(survey_id, keyset_id)
+    return file_result(data, limit=limit, part=part)
 
 
 @mcp.tool(name="keysets_create", annotations={**WRITE, "title": "Create Forms key set"})

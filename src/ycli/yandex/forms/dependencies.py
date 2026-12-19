@@ -17,9 +17,11 @@ from ycli.yandex.mcp import (
     FileResult,
     Next,
     OverBudget,
+    Part,
     app_config,
     client_provider,
     file_result,
+    for_part,
     new_server,
 )
 
@@ -42,9 +44,11 @@ __all__ = [
     "FileResult",
     "Next",
     "OverBudget",
+    "Part",
     "SurveyID",
     "app_config",
     "file_result",
+    "for_part",
     "forms_client",
     "new_server",
 ]

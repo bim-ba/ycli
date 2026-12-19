@@ -19,8 +19,10 @@ from ycli.yandex.tracker.dependencies import (
     WRITE,
     FileResult,
     IssueKey,
+    Part,
     app_config,
     file_result,
+    for_part,
     new_server,
     tracker_client,
 )
@@ -68,17 +70,20 @@ def download(
     issue_key: Annotated[str, Field(description="Issue key or id, e.g. ``JUNE-2``.")],
     file_id: Annotated[str, Field(description="Attachment file id, from ``attachments_list``.")],
     filename: Annotated[str, Field(description="Attachment file name, from ``attachments_list``.")],
+    part: Part = None,
     client: TrackerClient = Depends(tracker_client),
     config: AppConfig = Depends(app_config),
 ) -> FileResult:
     """An attachment of a Tracker issue, handed over as a file (an image as an image).
 
-    A client that takes files from tools saves it where you can open it (Claude Code and Cowork
-    do); a line before it names the file, its type and size. A file bigger than
-    ``YCLI__HTTP__MAX_TOOL_FILE_BYTES`` is refused: ``ycli tracker attachments download`` gets it.
+    A client that takes files from tools saves it where you can open it (Claude Code and Cowork do);
+    a line before it names the file, its type and size. A file bigger than one answer carries
+    (``YCLI__HTTP__MAX_TOOL_FILE_BYTES``) comes in parts: the answer to part 1 says how many,
+    ``part`` asks for each of the others, and you join them in order.
     """
-    data = client.attachments.download(issue_key, file_id, filename)
-    return file_result(data, limit=config.http.max_tool_file_bytes, name=filename)
+    limit = config.http.max_tool_file_bytes
+    data = for_part(client, part, limit).attachments.download(issue_key, file_id, filename)
+    return file_result(data, limit=limit, name=filename, part=part)
 
 
 @mcp.tool(
@@ -88,6 +93,7 @@ def download(
 def thumbnails_download(
     issue_key: Annotated[str, Field(description="Issue key or id, e.g. ``JUNE-2``.")],
     file_id: Annotated[str, Field(description="Attachment file id, from ``attachments_list``.")],
+    part: Part = None,
     client: TrackerClient = Depends(tracker_client),
     config: AppConfig = Depends(app_config),
 ) -> FileResult:
@@ -95,8 +101,9 @@ def thumbnails_download(
 
     Only a graphic file has a thumbnail; ``attachments_download`` hands over the file itself.
     """
-    data = client.attachments.thumbnails_download(issue_key, file_id)
-    return file_result(data, limit=config.http.max_tool_file_bytes)
+    limit = config.http.max_tool_file_bytes
+    data = for_part(client, part, limit).attachments.thumbnails_download(issue_key, file_id)
+    return file_result(data, limit=limit, part=part)
 
 
 @mcp.tool(

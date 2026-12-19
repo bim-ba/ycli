@@ -15,9 +15,11 @@ from ycli.yandex.mcp import (
     All,
     FileResult,
     Next,
+    Part,
     app_config,
     client_provider,
     file_result,
+    for_part,
     new_server,
 )
 from ycli.yandex.wiki.client import WikiClient
@@ -44,9 +46,11 @@ __all__ = [
     "FileResult",
     "Next",
     "PageID",
+    "Part",
     "Slug",
     "app_config",
     "file_result",
+    "for_part",
     "new_server",
     "wiki_client",
 ]

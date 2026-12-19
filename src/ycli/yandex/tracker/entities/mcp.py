@@ -28,9 +28,11 @@ from ycli.yandex.tracker.dependencies import (
     Next,
     Notify,
     NotifyAuthor,
+    Part,
     ReplyFields,
     app_config,
     file_result,
+    for_part,
     new_server,
     tracker_client,
 )
@@ -282,18 +284,21 @@ def attachments_get(
 def attachments_download(
     file_id: Annotated[str, Field(description="Attachment file id.")],
     filename: Annotated[str, Field(description="Attachment file name.")],
+    part: Part = None,
     client: TrackerClient = Depends(tracker_client),
     config: AppConfig = Depends(app_config),
 ) -> FileResult:
     """An attachment of an entity, handed over as a file (an image as an image).
 
-    ``file_id`` and ``filename`` are the ``id`` and ``name`` from ``entities_attachments_list``.
-    A client that takes files from tools saves it where you can open it (Claude Code and Cowork
-    do); a line before it names the file, its type and size. A file bigger than
-    ``YCLI__HTTP__MAX_TOOL_FILE_BYTES`` is refused: the CLI downloads it.
+    ``file_id`` and ``filename`` are the ``id`` and ``name`` from ``entities_attachments_list``. A
+    client that takes files from tools saves it where you can open it (Claude Code and Cowork do); a
+    line before it names the file, its type and size. A file bigger than one answer carries
+    (``YCLI__HTTP__MAX_TOOL_FILE_BYTES``) comes in parts: the answer to part 1 says how many,
+    ``part`` asks for each of the others, and you join them in order.
     """
-    data = client.entities.attachments_download(file_id, filename)
-    return file_result(data, limit=config.http.max_tool_file_bytes, name=filename)
+    limit = config.http.max_tool_file_bytes
+    data = for_part(client, part, limit).entities.attachments_download(file_id, filename)
+    return file_result(data, limit=limit, name=filename, part=part)
 
 
 @mcp.tool(

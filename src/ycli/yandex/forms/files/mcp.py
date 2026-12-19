@@ -16,8 +16,10 @@ from ycli.yandex.forms.dependencies import (
     DESTRUCTIVE,
     RO,
     FileResult,
+    Part,
     app_config,
     file_result,
+    for_part,
     forms_client,
     new_server,
 )
@@ -56,17 +58,22 @@ def download(
         str | None,
         Field(description="Access hash from the upload response, for an anonymous download."),
     ] = None,
+    part: Part = None,
     client: FormsClient = Depends(forms_client),
     config: AppConfig = Depends(app_config),
 ) -> FileResult:
     """A file stored with a form's answers, handed over as a file (an image as an image).
 
-    A client that takes files from tools saves it where you can open it (Claude Code and Cowork
-    do); a line before it names the file, its type and size. A file bigger than
-    ``YCLI__HTTP__MAX_TOOL_FILE_BYTES`` is refused: ``ycli forms files download`` gets it.
+    A client that takes files from tools saves it where you can open it (Claude Code and Cowork do);
+    a line before it names the file, its type and size. A file bigger than one answer carries
+    (``YCLI__HTTP__MAX_TOOL_FILE_BYTES``) comes in parts: the answer to part 1 says how many,
+    ``part`` asks for each of the others, and you join them in order.
     """
-    data = client.files.download(path, download=download, file_hash=file_hash)
-    return file_result(data, limit=config.http.max_tool_file_bytes)
+    limit = config.http.max_tool_file_bytes
+    data = for_part(client, part, limit).files.download(
+        path, download=download, file_hash=file_hash
+    )
+    return file_result(data, limit=limit, part=part)
 
 
 @mcp.tool(name="files_delete", annotations={**DESTRUCTIVE, "title": "Delete Forms file"})

@@ -268,25 +268,31 @@ def test_arch1_a_file_operation_is_known_by_its_signature():
     assert "tracker.attachments.list" not in _upload_operations() | _download_operations()
 
 
-def _tool_answers(source: str, resource_attr: str) -> dict[str, tuple[set[str], str]]:
-    """Each function of an ``mcp.py``: the ops of ``resource_attr`` it calls, and its return."""
+def _tool_answers(source: str, resource_attr: str) -> dict[str, tuple[set[str], str, bool]]:
+    """Each function of an ``mcp.py``: the ops it calls, its return, whether it takes ``part``."""
     return {
         node.name: (
             _wrapped_ops_in_source(ast.unparse(node), resource_attr),
             ast.unparse(node.returns) if node.returns else "",
+            "part" in {argument.arg for argument in node.args.args},
         )
         for node in ast.parse(source).body
         if isinstance(node, ast.FunctionDef)
     }
 
 
-def _misserved(answers: dict[str, tuple[set[str], str]], downloads: set[str]) -> list[str]:
-    """The functions that call a download but answer no file, or answer a file for no download."""
-    return sorted(
-        f"{function} -> {returns or 'nothing'}"
-        for function, (ops, returns) in answers.items()
-        if bool(ops & downloads) != (returns == "FileResult")
-    )
+def _misserved(answers: dict[str, tuple[set[str], str, bool]], downloads: set[str]) -> list[str]:
+    """The functions that answer a file wrongly: for no download, without one, or with no part.
+
+    A file bigger than one answer carries is asked for by its ``part``.
+    """
+    found = []
+    for function, (ops, returns, parts) in answers.items():
+        if bool(ops & downloads) != (returns == "FileResult"):
+            found.append(f"{function} -> {returns or 'nothing'}")
+        elif returns == "FileResult" and not parts:
+            found.append(f"{function} takes no part")
+    return sorted(found)
 
 
 def test_arch1_a_download_is_served_as_a_file():
@@ -294,7 +300,8 @@ def test_arch1_a_download_is_served_as_a_file():
 
     The file is handed over in the answer (``ycli.yandex.mcp.file_result``), which a client saves
     or shows, never as base64 in a field of a JSON answer; and since a ``FileResult`` lists no
-    output schema, no other tool may answer one.
+    output schema, no other tool may answer one. Every such tool takes ``part``: a file bigger
+    than one answer carries comes in parts, so none is cut off at that size.
     """
     downloads = _download_operations()
     wrong = []
@@ -308,18 +315,24 @@ def test_arch1_a_download_is_served_as_a_file():
 
 
 def test_arch1_the_download_check_bites():
-    """Prove-it: base64 in a JSON answer, and a file answered for a read that is no download."""
+    """Prove-it: base64 in a JSON answer, a file for a read that is no download, no ``part``."""
     source = (
         "def download(page_id, client) -> dict:\n"
         "    return {'data': client.attachments.download(page_id)}\n"
         "def get(page_id, client) -> FileResult:\n"
         "    return client.attachments.get(page_id)\n"
-        "def preview(page_id, client) -> FileResult:\n"
-        "    return file_result(client.attachments.preview(page_id))\n"
+        "def preview(page_id, part, client) -> FileResult:\n"
+        "    return file_result(client.attachments.preview(page_id), part=part)\n"
+        "def export(page_id, client) -> FileResult:\n"
+        "    return file_result(client.attachments.export(page_id))\n"
     )
     answers = _tool_answers(source, "attachments")
-    assert answers["download"] == ({"download"}, "dict")
-    assert _misserved(answers, {"download", "preview"}) == ["download -> dict", "get -> FileResult"]
+    assert answers["download"] == ({"download"}, "dict", False)
+    assert _misserved(answers, {"download", "preview", "export"}) == [
+        "download -> dict",
+        "export takes no part",
+        "get -> FileResult",
+    ]
 
 
 def test_arch1_parity_check_bites():

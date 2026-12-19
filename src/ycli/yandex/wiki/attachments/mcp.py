@@ -23,8 +23,10 @@ from ycli.yandex.wiki.dependencies import (
     FileResult,
     Next,
     PageID,
+    Part,
     app_config,
     file_result,
+    for_part,
     new_server,
     wiki_client,
 )
@@ -88,17 +90,20 @@ def get(
 def download(
     page_id: Annotated[int, Field(description="Numeric id of the page the file is attached to.")],
     file_id: Annotated[int, Field(description="Numeric id of the attachment.")],
+    part: Part = None,
     client: WikiClient = Depends(wiki_client),
     config: AppConfig = Depends(app_config),
 ) -> FileResult:
     """An attachment of a Wiki page, handed over as a file (an image as an image).
 
-    A client that takes files from tools saves it where you can open it (Claude Code and Cowork
-    do); a line before it names the file, its type and size. A file bigger than
-    ``YCLI__HTTP__MAX_TOOL_FILE_BYTES`` is refused: ``ycli wiki attachments download`` gets it.
+    A client that takes files from tools saves it where you can open it (Claude Code and Cowork do);
+    a line before it names the file, its type and size. A file bigger than one answer carries
+    (``YCLI__HTTP__MAX_TOOL_FILE_BYTES``) comes in parts: the answer to part 1 says how many,
+    ``part`` asks for each of the others, and you join them in order.
     """
-    data = client.attachments.download(page_id=page_id, file_id=file_id)
-    return file_result(data, limit=config.http.max_tool_file_bytes)
+    limit = config.http.max_tool_file_bytes
+    data = for_part(client, part, limit).attachments.download(page_id=page_id, file_id=file_id)
+    return file_result(data, limit=limit, part=part)
 
 
 @mcp.tool(
@@ -113,18 +118,21 @@ def download_by_url(
             "``download_url``, or the ``url`` of a ``pages_search`` hit of type ``file``."
         ),
     ],
+    part: Part = None,
     client: WikiClient = Depends(wiki_client),
     config: AppConfig = Depends(app_config),
 ) -> FileResult:
     """The file a page-slug URL names, handed over as a file (an image as an image).
 
-    The ``.files/`` links in a page's content name its attachments so, without their ids, and
-    the ``url`` of a search hit of type ``file`` goes here as it is. A client that takes files
-    from tools saves it where you can open it (Claude Code and Cowork do). A file bigger than
-    ``YCLI__HTTP__MAX_TOOL_FILE_BYTES`` is refused: the CLI gets it.
+    The ``.files/`` links in a page's content name its attachments so, without their ids, and the
+    ``url`` of a search hit of type ``file`` goes here as it is. A client that takes files from
+    tools saves it where you can open it (Claude Code and Cowork do). A file bigger than one answer
+    carries (``YCLI__HTTP__MAX_TOOL_FILE_BYTES``) comes in parts: the answer to part 1 says how
+    many, ``part`` asks for each of the others, and you join them in order.
     """
-    data = client.attachments.download_by_url(url=url)
-    return file_result(data, limit=config.http.max_tool_file_bytes)
+    limit = config.http.max_tool_file_bytes
+    data = for_part(client, part, limit).attachments.download_by_url(url=url)
+    return file_result(data, limit=limit, part=part)
 
 
 @mcp.tool(
@@ -134,6 +142,7 @@ def download_by_url(
 def previews_download(
     page_id: Annotated[int, Field(description="Numeric id of the page the file is attached to.")],
     file_id: Annotated[int, Field(description="Numeric id of the attachment.")],
+    part: Part = None,
     client: WikiClient = Depends(wiki_client),
     config: AppConfig = Depends(app_config),
 ) -> FileResult:
@@ -142,8 +151,11 @@ def previews_download(
     Only an attachment with ``has_preview: true`` (``attachments_get``) has one. For any other
     the API sends a placeholder that is not an image, handed over as a file of unknown type.
     """
-    data = client.attachments.previews_download(page_id=page_id, file_id=file_id)
-    return file_result(data, limit=config.http.max_tool_file_bytes)
+    limit = config.http.max_tool_file_bytes
+    data = for_part(client, part, limit).attachments.previews_download(
+        page_id=page_id, file_id=file_id
+    )
+    return file_result(data, limit=limit, part=part)
 
 
 @mcp.tool(

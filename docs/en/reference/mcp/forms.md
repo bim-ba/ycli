@@ -674,15 +674,17 @@ finished file over.
 
 The file of a finished answers export (csv/xlsx), handed over as a file.
 
-Start it with ``answers_export`` and poll its ``id`` with ``operations_get`` until the status
-is terminal. A client that takes files from tools saves it where you can open it (Claude
-Code and Cowork do). A file bigger than ``YCLI__HTTP__MAX_TOOL_FILE_BYTES`` is refused:
-``ycli forms answers export-download`` gets it.
+Start it with ``answers_export`` and poll its ``id`` with ``operations_get`` until the status is
+terminal. A client that takes files from tools saves it where you can open it (Claude Code and
+Cowork do). A file bigger than one answer carries (``YCLI__HTTP__MAX_TOOL_FILE_BYTES``) comes in
+parts: the answer to part 1 says how many, ``part`` asks for each of the others, and you join
+them in order.
 
 | Parameter | Type | Required | Description |
 |---|---|:---:|---|
 | `survey_id` | string | yes | Form id (24-char hex), from ``surveys_list``. |
 | `task_id` | string | yes | Id of the export operation, as ``answers_export`` returned it. |
+| `part` | integer or null |  | Which part of a file bigger than one answer carries (YCLI__HTTP__MAX_TOOL_FILE_BYTES) to hand over, from 1; omitted means 1. The answer to part 1 says how many parts there are. |
 
 ## `forms_answers_integrations_list`
 
@@ -755,14 +757,16 @@ Look up ``keyset_id`` via ``keysets_list``; ``keysets_download`` hands the actua
 
 The keys of a key set, handed over as a file.
 
-A client that takes files from tools saves it where you can open it (Claude Code and Cowork
-do); a line before it names the file, its type and size. A file bigger than
-``YCLI__HTTP__MAX_TOOL_FILE_BYTES`` is refused: ``ycli forms keysets download`` gets it.
+A client that takes files from tools saves it where you can open it (Claude Code and Cowork do);
+a line before it names the file, its type and size. A file bigger than one answer carries
+(``YCLI__HTTP__MAX_TOOL_FILE_BYTES``) comes in parts: the answer to part 1 says how many,
+``part`` asks for each of the others, and you join them in order.
 
 | Parameter | Type | Required | Description |
 |---|---|:---:|---|
 | `survey_id` | string | yes | Form id (24-char hex) the key set belongs to. |
 | `keyset_id` | integer | yes | Key set id (integer) from ``keysets_list``. |
+| `part` | integer or null |  | Which part of a file bigger than one answer carries (YCLI__HTTP__MAX_TOOL_FILE_BYTES) to hand over, from 1; omitted means 1. The answer to part 1 says how many parts there are. |
 
 ## `forms_keysets_create`
 
@@ -933,15 +937,17 @@ itself over; uploading one is CLI/SDK-only.
 
 A file stored with a form's answers, handed over as a file (an image as an image).
 
-A client that takes files from tools saves it where you can open it (Claude Code and Cowork
-do); a line before it names the file, its type and size. A file bigger than
-``YCLI__HTTP__MAX_TOOL_FILE_BYTES`` is refused: ``ycli forms files download`` gets it.
+A client that takes files from tools saves it where you can open it (Claude Code and Cowork do);
+a line before it names the file, its type and size. A file bigger than one answer carries
+(``YCLI__HTTP__MAX_TOOL_FILE_BYTES``) comes in parts: the answer to part 1 says how many,
+``part`` asks for each of the others, and you join them in order.
 
 | Parameter | Type | Required | Description |
 |---|---|:---:|---|
 | `path` | string | yes | File download path (from the upload response). |
 | `download` | boolean or null |  | Ask the API for a ``Content-Disposition`` filename. |
 | `file_hash` | string or null |  | Access hash from the upload response, for an anonymous download. |
+| `part` | integer or null |  | Which part of a file bigger than one answer carries (YCLI__HTTP__MAX_TOOL_FILE_BYTES) to hand over, from 1; omitted means 1. The answer to part 1 says how many parts there are. |
 
 ## `forms_files_delete`
 

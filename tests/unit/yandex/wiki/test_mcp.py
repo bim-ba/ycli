@@ -2,9 +2,7 @@
 
 import base64
 
-import pytest
 from fastmcp import Client
-from fastmcp.exceptions import ToolError
 
 from tests.full_server import mcp
 from tests.hosts import WIKI_BASE as BASE
@@ -47,9 +45,18 @@ async def test_a_missing_preview_is_not_handed_over_as_an_image(api):
     assert (file.type, file.resource.mime_type) == ("resource", "application/octet-stream")
 
 
-async def test_a_file_bigger_than_the_setting_is_refused(api, monkeypatch):
-    monkeypatch.setenv("YCLI__HTTP__MAX_TOOL_FILE_BYTES", str(len(PDF) - 1))
-    api.add("GET", f"{BASE}/pages/7/attachments/9/download", content=PDF, headers=SENT)
+async def test_a_file_bigger_than_one_answer_comes_in_parts(api, monkeypatch):
+    """Each part asks for its own bytes (HTTP Range); a whole file sent has the part cut out."""
+    monkeypatch.setenv("YCLI__HTTP__MAX_TOOL_FILE_BYTES", "8")
+    url = f"{BASE}/pages/7/attachments/9/download"
+    api.add("GET", url, content=PDF, headers=SENT)
+    ranged = {**SENT, "Content-Range": f"bytes 8-15/{len(PDF)}"}
+    api.add("GET", url, status=206, content=PDF[8:16], headers=ranged)
+    arguments = {"page_id": 7, "file_id": 9}
     async with Client(mcp) as client:
-        with pytest.raises(ToolError, match=r"YCLI__HTTP__MAX_TOOL_FILE_BYTES\): download it"):
-            await client.call_tool("wiki_attachments_download", {"page_id": 7, "file_id": 9})
+        first = await client.call_tool("wiki_attachments_download", arguments)
+        second = await client.call_tool("wiki_attachments_download", {**arguments, "part": 2})
+    assert "протокол.pdf (application/pdf, 17 bytes) comes in 3 parts" in first.content[0].text
+    blobs = [base64.b64decode(answer.content[1].resource.blob) for answer in (first, second)]
+    assert blobs == [PDF[:8], PDF[8:16]]
+    assert [call.headers.get("Range") for call in api.calls] == ["bytes=0-7", "bytes=8-15"]
