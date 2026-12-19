@@ -109,8 +109,8 @@ def download_by_url(
     url: Annotated[
         str,
         Field(
-            description="Page-slug URL: ``<slug>/.files/<filename>``, or an attachment's "
-            "``download_url``."
+            description="Page-slug URL: ``<slug>/.files/<filename>``, an attachment's "
+            "``download_url``, or the ``url`` of a ``pages_search`` hit of type ``file``."
         ),
     ],
     client: WikiClient = Depends(wiki_client),
@@ -118,9 +118,10 @@ def download_by_url(
 ) -> FileResult:
     """The file a page-slug URL names, handed over as a file (an image as an image).
 
-    The ``.files/`` links in a page's content name its attachments so, without their ids. A
-    client that takes files from tools saves it where you can open it (Claude Code and Cowork
-    do). A file bigger than ``YCLI__HTTP__MAX_TOOL_FILE_BYTES`` is refused: the CLI gets it.
+    The ``.files/`` links in a page's content name its attachments so, without their ids, and
+    the ``url`` of a search hit of type ``file`` goes here as it is. A client that takes files
+    from tools saves it where you can open it (Claude Code and Cowork do). A file bigger than
+    ``YCLI__HTTP__MAX_TOOL_FILE_BYTES`` is refused: the CLI gets it.
     """
     data = client.attachments.download_by_url(url=url)
     return file_result(data, limit=config.http.max_tool_file_bytes)

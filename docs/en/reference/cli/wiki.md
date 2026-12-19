@@ -1020,7 +1020,7 @@ $ ycli wiki attachments download-by-url [OPTIONS] URL
 
 **Arguments**:
 
-* `URL`: Page-slug URL: <slug>/.files/<filename>, or an attachment's download_url.  [required]
+* `URL`: Page-slug URL: <slug>/.files/<filename>, an attachment's download_url, or the url of a search hit of type file.  [required]
 
 **Options**:
 

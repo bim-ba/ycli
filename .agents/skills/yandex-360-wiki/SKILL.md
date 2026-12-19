@@ -106,7 +106,7 @@ uv run ycli wiki attachments list <page_id>
 
 ### Search
 
-**Search reads inside attachments too.** `--type file` (MCP: `filters: {"type": "file"}`) searches the text of PDF, DOCX and XLSX attachments, to their last line. Each hit's `content` is a snippet around the match (about 220 characters for PDF and DOCX; an XLSX snippet is the start of the sheet), and the path of its `url` is the file's `<slug>/.files/<name>`, which `attachments download-by-url` (MCP: `wiki_attachments_download_by_url`) takes to read the whole file. Checked live on 2026-12-18.
+**Search reads inside attachments too.** `--type file` (MCP: `filters: {"type": "file"}`) searches the text of PDF, DOCX and XLSX attachments, to their last line. Each hit's `content` is a snippet around the match (about 220 characters for PDF and DOCX; an XLSX snippet is the start of the sheet), and its `url` goes as it is to `attachments download-by-url` (MCP: `wiki_attachments_download_by_url`), which gets the whole file. Checked live on 2026-12-18.
 
 `wiki pages search` runs the Wiki's full-text search and prints one page of hits (`slug`, `title`, `content` snippet, `type`, `modified_at`). Read a hit with `pages get <slug>`.
 

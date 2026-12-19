@@ -123,7 +123,8 @@ class AttachmentsClient(Resource):
 
         Args:
             url: The file's ``<page-slug>/.files/<filename>`` URL; the ``download_url`` of an
-                attachment, which has a slash in front, is taken as it is.
+                attachment, which has a slash in front, and the whole link of a search hit of
+                type ``file`` are taken as they are.
 
         Returns:
             The file's bytes.

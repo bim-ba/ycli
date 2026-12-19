@@ -37,6 +37,8 @@ DETAILS = {
     "check_status": "ready",
 }
 
+HIT_URL = "https://wiki.yandex.ru/ops/runbook/.files/plan.txt?download=1"
+
 CASES = [
     Case(
         "wiki.attachments.list",
@@ -121,6 +123,23 @@ CASES = [
         args=("/ops/runbook/.files/plan.txt",),
         cli=["wiki", "attachments", "download-by-url", "/ops/runbook/.files/plan.txt"],
         mcp=("wiki_attachments_download_by_url", {"url": "/ops/runbook/.files/plan.txt"}),
+        exchanges=[
+            (
+                Sent(
+                    "GET",
+                    "pages/attachments/download_by_url",
+                    {"url": "ops/runbook/.files/plan.txt", "download": "true"},
+                ),
+                Reply(content=b"the plan"),
+            )
+        ],
+    ),
+    # The ``url`` of a search hit of type ``file``: a whole link, with ``?download=1``.
+    Case(
+        "wiki.attachments.download_by_url",
+        args=(HIT_URL,),
+        cli=["wiki", "attachments", "download-by-url", HIT_URL],
+        mcp=("wiki_attachments_download_by_url", {"url": HIT_URL}),
         exchanges=[
             (
                 Sent(
